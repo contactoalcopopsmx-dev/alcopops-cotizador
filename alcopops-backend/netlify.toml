@@ -1,4 +1,21 @@
-[build]
+# --- App de staff en staff.alcopopsmx.com ---
+[[redirects]]
+  from = "https://staff.alcopopsmx.com/api/*"
+  to = "/api/:splat"
+  status = 200
+  force = true
+
+[[redirects]]
+  from = "https://staff.alcopopsmx.com/staff/*"
+  to = "/staff/:splat"
+  status = 200
+  force = true
+
+[[redirects]]
+  from = "https://staff.alcopopsmx.com/*"
+  to = "/staff/index.html"
+  status = 200
+  force = true[build]
   publish = "."
   functions = "netlify/functions"
 
