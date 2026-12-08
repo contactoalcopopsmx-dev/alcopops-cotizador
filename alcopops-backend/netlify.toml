@@ -1,3 +1,7 @@
+[build]
+  publish = "."
+  functions = "netlify/functions"
+
 # --- App de staff en staff.alcopopsmx.com ---
 [[redirects]]
   from = "https://staff.alcopopsmx.com/api/*"
@@ -15,10 +19,9 @@
   from = "https://staff.alcopopsmx.com/*"
   to = "/staff/index.html"
   status = 200
-  force = true[build]
-  publish = "."
-  functions = "netlify/functions"
+  force = true
 
+# --- Cotizador ---
 [[redirects]]
   from = "/c/*"
   to = "/index.html"
