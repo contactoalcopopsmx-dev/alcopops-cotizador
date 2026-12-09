@@ -106,6 +106,86 @@ const cocktailSupplies = (premium) => [
   it("servilletas", "Desechables", "Servilletas de coctel", "pzas", { amount: 3, driver: "drinks", every: 2, consumable: true })
 ];
 
+// Lista real de Alcopops para Open Bar (calibrada: 20 inv × 5 h y 100 inv × 5 h).
+// Equipo escala con invitados; consumibles con bebidas (invitados × horas).
+const OPEN_BAR_LIST = () => [
+  {"id": "modulos_de_barra_2_m", "cat": "Barra y montaje", "name": "Módulos de barra (2 m)", "unit": "pzas", "base": 0, "amount": 1, "driver": "guests", "every": 50.0, "min": 1, "consumable": false},
+  {"id": "mesa_de_trabajo", "cat": "Barra y montaje", "name": "Mesa de trabajo", "unit": "pzas", "base": 1, "amount": 1, "driver": "guests", "every": 33.35, "min": 2, "consumable": false},
+  {"id": "manteles", "cat": "Barra y montaje", "name": "Manteles", "unit": "pzas", "base": 0, "amount": 1, "driver": "guests", "every": 50.0, "min": 1, "consumable": false},
+  {"id": "tapetes_de_barra", "cat": "Barra y montaje", "name": "Tapetes de barra", "unit": "pzas", "base": 2, "amount": 1, "driver": "guests", "every": 16.7, "min": 4, "consumable": false},
+  {"id": "shakers", "cat": "Herramienta", "name": "Shakers", "unit": "pzas", "base": 5, "amount": 1, "driver": "guests", "every": 9.1, "min": 8, "consumable": false},
+  {"id": "jiggers", "cat": "Herramienta", "name": "Jiggers", "unit": "pzas", "base": 1, "amount": 1, "driver": "guests", "every": 33.35, "min": 2, "consumable": false},
+  {"id": "cucharas_de_bar", "cat": "Herramienta", "name": "Cucharas de bar", "unit": "pzas", "base": 1, "amount": 1, "driver": "guests", "every": 33.35, "min": 2, "consumable": false},
+  {"id": "coladores", "cat": "Herramienta", "name": "Coladores", "unit": "pzas", "base": 1, "amount": 1, "driver": "guests", "every": 33.35, "min": 2, "consumable": false},
+  {"id": "maceradores", "cat": "Herramienta", "name": "Maceradores", "unit": "pzas", "base": 1, "amount": 1, "driver": "guests", "every": 33.35, "min": 2, "consumable": false},
+  {"id": "tabla_cuchillo", "cat": "Herramienta", "name": "Tabla + cuchillo", "unit": "pzas", "base": 1, "amount": 0, "driver": "none", "every": 1, "min": 1, "consumable": false},
+  {"id": "dosificadores", "cat": "Herramienta", "name": "Dosificadores", "unit": "pzas", "base": 8, "amount": 1, "driver": "guests", "every": 6.25, "min": 12, "consumable": false},
+  {"id": "destapador_sacacorchos", "cat": "Herramienta", "name": "Destapador / sacacorchos", "unit": "pzas", "base": 1, "amount": 0, "driver": "none", "every": 1, "min": 1, "consumable": false},
+  {"id": "escarchador", "cat": "Herramienta", "name": "Escarchador", "unit": "pzas", "base": 0, "amount": 1, "driver": "guests", "every": 50.0, "min": 1, "consumable": false},
+  {"id": "soplete", "cat": "Herramienta", "name": "Soplete", "unit": "pzas", "base": 0, "amount": 1, "driver": "guests", "every": 50.0, "min": 1, "consumable": false},
+  {"id": "hielo", "cat": "Hielo", "name": "Hielo", "unit": "kg", "base": 10, "amount": 1, "driver": "drinks", "every": 2.0, "min": 40, "consumable": true},
+  {"id": "hieleras", "cat": "Hielo", "name": "Hieleras", "unit": "pzas", "base": 0, "amount": 1, "driver": "guests", "every": 12.5, "min": 2, "consumable": false},
+  {"id": "palas_de_hielo", "cat": "Hielo", "name": "Palas de hielo", "unit": "pzas", "base": 1, "amount": 1, "driver": "guests", "every": 33.35, "min": 2, "consumable": false},
+  {"id": "tequila", "cat": "Destilados", "name": "Tequila", "unit": "bot. 750 ml", "base": 1, "amount": 1, "driver": "drinks", "every": 33.35, "min": 3, "consumable": true},
+  {"id": "ron", "cat": "Destilados", "name": "Ron", "unit": "bot. 750 ml", "base": 1, "amount": 1, "driver": "drinks", "every": 42.9, "min": 3, "consumable": true},
+  {"id": "vodka", "cat": "Destilados", "name": "Vodka", "unit": "bot. 750 ml", "base": 2, "amount": 1, "driver": "drinks", "every": 75.0, "min": 3, "consumable": true},
+  {"id": "whisky", "cat": "Destilados", "name": "Whisky", "unit": "bot. 750 ml", "base": 1, "amount": 1, "driver": "drinks", "every": 33.35, "min": 3, "consumable": true},
+  {"id": "ginebra", "cat": "Destilados", "name": "Ginebra", "unit": "bot. 750 ml", "base": 2, "amount": 1, "driver": "drinks", "every": 75.0, "min": 3, "consumable": true},
+  {"id": "mezcal", "cat": "Destilados", "name": "Mezcal", "unit": "bot. 750 ml", "base": 1, "amount": 1, "driver": "drinks", "every": 42.9, "min": 3, "consumable": true},
+  {"id": "licor_de_naranja", "cat": "Destilados", "name": "Licor de naranja", "unit": "bot. 750 ml", "base": 0, "amount": 1, "driver": "drinks", "every": 150.0, "min": 1, "consumable": true},
+  {"id": "licor_de_curazao", "cat": "Destilados", "name": "Licor de curazao", "unit": "bot. 750 ml", "base": 0, "amount": 1, "driver": "drinks", "every": 150.0, "min": 1, "consumable": true},
+  {"id": "amaretto", "cat": "Destilados", "name": "Amaretto", "unit": "bot. 750 ml", "base": 0, "amount": 1, "driver": "drinks", "every": 150.0, "min": 1, "consumable": true},
+  {"id": "licor_de_cafe", "cat": "Destilados", "name": "Licor de café", "unit": "bot. 750 ml", "base": 0, "amount": 1, "driver": "drinks", "every": 150.0, "min": 1, "consumable": true},
+  {"id": "crema_de_whiskey", "cat": "Destilados", "name": "Crema de whiskey", "unit": "bot. 750 ml", "base": 0, "amount": 1, "driver": "drinks", "every": 150.0, "min": 1, "consumable": true},
+  {"id": "licor_de_hierbas", "cat": "Destilados", "name": "Licor de hierbas", "unit": "bot. 750 ml", "base": 0, "amount": 1, "driver": "drinks", "every": 150.0, "min": 1, "consumable": true},
+  {"id": "licor_de_durazno", "cat": "Destilados", "name": "Licor de durazno", "unit": "bot. 750 ml", "base": 0, "amount": 1, "driver": "drinks", "every": 150.0, "min": 1, "consumable": true},
+  {"id": "naranja", "cat": "Frutas y garnish", "name": "Naranja", "unit": "pzas", "base": 2, "amount": 1, "driver": "drinks", "every": 75.0, "min": 3, "consumable": true},
+  {"id": "toronja", "cat": "Frutas y garnish", "name": "Toronja", "unit": "pzas", "base": 2, "amount": 1, "driver": "drinks", "every": 75.0, "min": 3, "consumable": true},
+  {"id": "limon_persa", "cat": "Frutas y garnish", "name": "Limón persa", "unit": "pzas", "base": 11, "amount": 1, "driver": "drinks", "every": 15.8, "min": 15, "consumable": true},
+  {"id": "pepino", "cat": "Frutas y garnish", "name": "Pepino", "unit": "pzas", "base": 1, "amount": 1, "driver": "drinks", "every": 100.0, "min": 2, "consumable": true},
+  {"id": "hierbabuena", "cat": "Frutas y garnish", "name": "Hierbabuena", "unit": "manojos", "base": 0, "amount": 1, "driver": "drinks", "every": 42.9, "min": 2, "consumable": true},
+  {"id": "deshidratados", "cat": "Frutas y garnish", "name": "Deshidratados", "unit": "kit", "base": 1, "amount": 0, "driver": "none", "every": 1, "min": 1, "consumable": true},
+  {"id": "jugo_de_limon", "cat": "Mezcladores", "name": "Jugo de limón", "unit": "L", "base": 1, "amount": 1, "driver": "drinks", "every": 17.65, "min": 5, "consumable": true},
+  {"id": "jugo_de_pina", "cat": "Mezcladores", "name": "Jugo de piña", "unit": "pzas", "base": 1, "amount": 1, "driver": "drinks", "every": 25.0, "min": 4, "consumable": true},
+  {"id": "crema_de_coco", "cat": "Mezcladores", "name": "Crema de coco", "unit": "pzas", "base": 1, "amount": 1, "driver": "drinks", "every": 25.0, "min": 4, "consumable": true},
+  {"id": "jugo_de_naranja_3_l", "cat": "Mezcladores", "name": "Jugo de naranja 3 L", "unit": "pzas", "base": 0, "amount": 1, "driver": "drinks", "every": 100.0, "min": 1, "consumable": true},
+  {"id": "jugo_de_arandano_2_l", "cat": "Mezcladores", "name": "Jugo de arándano 2 L", "unit": "pzas", "base": 0, "amount": 1, "driver": "drinks", "every": 100.0, "min": 1, "consumable": true},
+  {"id": "pulpa_de_frutos_rojos", "cat": "Mezcladores", "name": "Pulpa de frutos rojos", "unit": "pzas", "base": 0, "amount": 1, "driver": "drinks", "every": 50.0, "min": 2, "consumable": true},
+  {"id": "pulpa_de_maracuya", "cat": "Mezcladores", "name": "Pulpa de maracuyá", "unit": "pzas", "base": 0, "amount": 1, "driver": "drinks", "every": 50.0, "min": 2, "consumable": true},
+  {"id": "pulpa_de_mango", "cat": "Mezcladores", "name": "Pulpa de mango", "unit": "pzas", "base": 0, "amount": 1, "driver": "drinks", "every": 50.0, "min": 2, "consumable": true},
+  {"id": "jarabe_de_sandia", "cat": "Mezcladores", "name": "Jarabe de sandía", "unit": "pzas", "base": 0, "amount": 1, "driver": "drinks", "every": 100.0, "min": 1, "consumable": true},
+  {"id": "jarabe_de_manzana_verde", "cat": "Mezcladores", "name": "Jarabe de manzana verde", "unit": "pzas", "base": 0, "amount": 1, "driver": "drinks", "every": 100.0, "min": 1, "consumable": true},
+  {"id": "chamoy", "cat": "Mezcladores", "name": "Chamoy", "unit": "pzas", "base": 0, "amount": 1, "driver": "drinks", "every": 100.0, "min": 1, "consumable": true},
+  {"id": "coca_cola_2_l", "cat": "Mezcladores", "name": "Coca-Cola 2 L", "unit": "pzas", "base": 0, "amount": 1, "driver": "drinks", "every": 37.5, "min": 2, "consumable": true},
+  {"id": "agua_mineral_2_l", "cat": "Mezcladores", "name": "Agua mineral 2 L", "unit": "pzas", "base": 0, "amount": 1, "driver": "drinks", "every": 25.0, "min": 3, "consumable": true},
+  {"id": "fresca_2_l", "cat": "Mezcladores", "name": "Fresca 2 L", "unit": "pzas", "base": 0, "amount": 1, "driver": "drinks", "every": 25.0, "min": 3, "consumable": true},
+  {"id": "jarabe_natural", "cat": "Mezcladores", "name": "Jarabe natural", "unit": "L", "base": 1, "amount": 1, "driver": "drinks", "every": 27.3, "min": 4, "consumable": true},
+  {"id": "agua_tonica", "cat": "Mezcladores", "name": "Agua tónica", "unit": "pzas", "base": -1, "amount": 1, "driver": "drinks", "every": 4.95, "min": 12, "consumable": true},
+  {"id": "highball", "cat": "Cristalería", "name": "Highball", "unit": "cajas (24)", "base": 0, "amount": 1, "driver": "guests", "every": 25.0, "min": 1, "consumable": false},
+  {"id": "rocas", "cat": "Cristalería", "name": "Rocas", "unit": "cajas (24)", "base": 0, "amount": 1, "driver": "guests", "every": 25.0, "min": 1, "consumable": false},
+  {"id": "martineras", "cat": "Cristalería", "name": "Martineras", "unit": "cajas (24)", "base": 0, "amount": 1, "driver": "guests", "every": 33.35, "min": 1, "consumable": false},
+  {"id": "copa_de_vino", "cat": "Cristalería", "name": "Copa de vino", "unit": "cajas (24)", "base": 0, "amount": 1, "driver": "guests", "every": 33.35, "min": 1, "consumable": false},
+  {"id": "shots", "cat": "Cristalería", "name": "Shots", "unit": "cajas (24)", "base": 0, "amount": 1, "driver": "guests", "every": 25.0, "min": 1, "consumable": false},
+  {"id": "popotes", "cat": "Insumos", "name": "Popotes", "unit": "pzas", "base": 0, "amount": 3, "driver": "drinks", "every": 2.75, "min": 66, "consumable": true},
+  {"id": "sal", "cat": "Insumos", "name": "Sal", "unit": "pzas", "base": 0, "amount": 1, "driver": "drinks", "every": 150.0, "min": 1, "consumable": true},
+  {"id": "tajin", "cat": "Insumos", "name": "Tajín", "unit": "pzas", "base": 0, "amount": 1, "driver": "drinks", "every": 150.0, "min": 1, "consumable": true},
+  {"id": "cafe_hidrosoluble", "cat": "Insumos", "name": "Café hidrosoluble", "unit": "pzas", "base": 1, "amount": 0, "driver": "none", "every": 1, "min": 1, "consumable": true},
+  {"id": "vainilla", "cat": "Insumos", "name": "Vainilla", "unit": "pzas", "base": 1, "amount": 0, "driver": "none", "every": 1, "min": 1, "consumable": true},
+  {"id": "miel_de_maple", "cat": "Insumos", "name": "Miel de maple", "unit": "pzas", "base": 1, "amount": 0, "driver": "none", "every": 1, "min": 1, "consumable": true},
+  {"id": "moscas_de_cafe", "cat": "Insumos", "name": "Moscas de café", "unit": "pzas", "base": 1, "amount": 0, "driver": "none", "every": 1, "min": 1, "consumable": true},
+  {"id": "angostura", "cat": "Insumos", "name": "Angostura", "unit": "pzas", "base": 1, "amount": 0, "driver": "none", "every": 1, "min": 1, "consumable": true},
+  {"id": "trapos_de_barra", "cat": "Limpieza", "name": "Trapos de barra", "unit": "pzas", "base": 2, "amount": 1, "driver": "guests", "every": 25.0, "min": 3, "consumable": false},
+  {"id": "sanitizante", "cat": "Limpieza", "name": "Sanitizante", "unit": "pzas", "base": 1, "amount": 0, "driver": "none", "every": 1, "min": 1, "consumable": true},
+  {"id": "bote_de_basura", "cat": "Limpieza", "name": "Bote de basura", "unit": "pzas", "base": 1, "amount": 0, "driver": "none", "every": 1, "min": 1, "consumable": false},
+  {"id": "bolsas_de_basura", "cat": "Limpieza", "name": "Bolsas de basura", "unit": "pzas", "base": 1, "amount": 1, "driver": "drinks", "every": 150.0, "min": 2, "consumable": true},
+  {"id": "wash", "cat": "Limpieza", "name": "Wash", "unit": "pzas", "base": 1, "amount": 0, "driver": "none", "every": 1, "min": 1, "consumable": true},
+  {"id": "jabon_para_trastes", "cat": "Limpieza", "name": "Jabón para trastes", "unit": "pzas", "base": 1, "amount": 0, "driver": "none", "every": 1, "min": 1, "consumable": true},
+  {"id": "filipinas", "cat": "Personal", "name": "Filipinas", "unit": "pzas", "base": 1, "amount": 1, "driver": "guests", "every": 33.35, "min": 2, "consumable": false},
+  {"id": "tarjetas_de_menu", "cat": "Personal", "name": "Tarjetas de menú", "unit": "pzas", "base": 1, "amount": 1, "driver": "guests", "every": 25.0, "min": 2, "consumable": false},
+  {"id": "cocktail_tags", "cat": "Personal", "name": "Cocktail tags", "unit": "pzas", "base": 1, "amount": 0, "driver": "none", "every": 1, "min": 1, "consumable": false},
+  {"id": "ganchitos", "cat": "Personal", "name": "Ganchitos", "unit": "pzas", "base": 1, "amount": 0, "driver": "none", "every": 1, "min": 1, "consumable": false}
+];
+
 export function defaultRules() {
   return {
     version: 1,
@@ -116,13 +196,12 @@ export function defaultRules() {
       coffeesPerBarista: 150,    // Coffee Break
       minBartendersOpenBar: 2,
       guestsPerMeter: 50,        // igual que la landing: 1 m de barra por cada 50 invitados, en módulos de 2 m
-      marginPct: 10              // margen extra en consumibles
+      marginPct: 0               // margen extra en consumibles (tus cantidades ya van sobradas)
     },
     services: {
-      openBar: [...barEquipment(), ...cocktailSupplies(false)],
+      openBar: OPEN_BAR_LIST(),
       openBarPremium: [
-        ...barEquipment(),
-        ...cocktailSupplies(true),
+        ...OPEN_BAR_LIST(),
         it("ahumador", "Herramienta", "Ahumador + astillas", "kit", { base: 1 }),
         it("hielo_esp", "Hielo", "Hielo especial (esferas / cubo grande)", "pzas", { amount: 1, driver: "drinks", every: 4, consumable: true })
       ],

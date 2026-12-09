@@ -39,7 +39,7 @@
   /* date nav */
   .datenav{display:flex;align-items:center;gap:8px;margin-bottom:12px}
   .datenav .mid{flex:1;text-align:center;position:relative}
-  .datenav .mid b{display:block;font-family:Sora;font-size:19px;text-transform:capitalize}
+  .datenav .mid b{display:block;font-family:Sora;font-size:19px}
   .datenav .mid span{font-size:12px;color:var(--dim)}
   .datenav input[type=date]{position:absolute;inset:0;opacity:0;width:100%;cursor:pointer}
   .filters{display:flex;gap:8px;margin-bottom:14px;overflow-x:auto}
@@ -66,6 +66,11 @@
   .bar .t{height:6px;background:var(--card2);border-radius:9px;overflow:hidden}
   .bar .t i{display:block;height:100%;background:var(--olive);border-radius:9px;transition:width .3s}
   .bar.done .t i{background:var(--ok)}
+  .dayh{font-size:12px;letter-spacing:.08em;text-transform:uppercase;font-weight:600;color:var(--dim);margin:20px 4px 10px}
+  .dayh:first-child{margin-top:4px}
+  .dayh b{color:var(--bone)}
+  .dayh.today b{color:var(--olive2)}
+  .filters{align-items:stretch}
   .empty{text-align:center;color:var(--dim);padding:50px 20px;line-height:1.6}
   .empty b{display:block;font-family:Sora;color:var(--bone);font-size:17px;margin-bottom:4px}
 
@@ -203,7 +208,7 @@ const LS = {
 };
 const S = {
   token: LS.get('alc_staff_token'), adminKey: LS.get('alc_staff_admin'),
-  me: null, team: [], date: todayISO(), filter: 'all',
+  me: null, team: [], date: todayISO(), filter: 'all', mode: LS.get('alc_staff_mode') || 'week', pending: {}, inflight: 0,
   view: 'list', evId: null, detail: null, tab: 'out', poll: null, live: true,
   rules: null, rulesType: 'openBar'
 };
@@ -287,7 +292,6 @@ async function start(me){
   S.me = me; $('#vLogin').classList.add('hidden'); $('#vApp').classList.remove('hidden');
   $('#meChip').innerHTML = me.role==='admin' ? 'Admin' : esc(me.name.split(' ')[0]) + ' <span style="color:var(--mute);font-weight:500">· '+ROLES[me.role]+'</span>';
   try{ S.team = await api('staff-users'); }catch(e){ S.team=[]; }
-  if(me.role==='staff') S.filter='mine';
   route();
 }
 
@@ -313,36 +317,61 @@ $('#menuBtn').onclick = () => {
 $('#fab').onclick = () => editEvent(null);
 
 // ---------- lista de eventos ----------
+function weekLabel(from){
+  const to = shiftDate(from, 6), t = todayISO();
+  const f = d => new Date(d+'T12:00:00').toLocaleDateString('es-MX',{day:'numeric', month:'short'});
+  let title = 'Semana';
+  if(from===t) title = 'Próximos 7 días';
+  else if(from===shiftDate(t,7)) title = 'Semana siguiente';
+  else if(from===shiftDate(t,-7)) title = 'Semana pasada';
+  return [title, f(from)+' – '+f(to)];
+}
+function dayHeader(iso){
+  const t = todayISO();
+  const rel = iso===t ? 'Hoy' : iso===shiftDate(t,1) ? 'Mañana' : '';
+  const d = new Date(iso+'T12:00:00').toLocaleDateString('es-MX',{weekday:'long', day:'numeric', month:'short'});
+  return `<div class="dayh ${iso===t?'today':''}">${rel? '<b>'+rel+'</b> · ':''}${esc(d)}</div>`;
+}
 async function renderList(){
   const scr = $('#screen');
+  const week = S.mode==='week';
+  const [title, sub] = week ? weekLabel(S.date) : [relDay(S.date), niceDate(S.date)];
   scr.innerHTML = `
     <div class="datenav">
       <button class="iconbtn" id="prevD">‹</button>
-      <div class="mid"><b>${esc(relDay(S.date))}</b><span>${esc(niceDate(S.date))}</span><input type="date" id="pickD" value="${S.date}"></div>
+      <div class="mid"><b>${esc(title.charAt(0).toUpperCase()+title.slice(1))}</b><span>${esc(sub)}</span><input type="date" id="pickD" value="${S.date}"></div>
       <button class="iconbtn" id="nextD">›</button>
     </div>
     <div class="filters">
+      <button class="chip ${week?'on':''}" data-m="week">Semana</button>
+      <button class="chip ${!week?'on':''}" data-m="day">Día</button>
+      <span style="width:1px;background:var(--line);margin:4px 2px"></span>
       <button class="chip ${S.filter==='all'?'on':''}" data-f="all">Todos</button>
-      ${S.me.role!=='admin' ? `<button class="chip ${S.filter==='mine'?'on':''}" data-f="mine">Mis eventos</button>`:''}
-      ${S.date!==todayISO()? `<button class="chip" id="toToday">Ir a hoy</button>`:''}
+      ${S.me.role!=='admin' ? `<button class="chip ${S.filter==='mine'?'on':''}" data-f="mine">Míos</button>`:''}
+      ${S.date!==todayISO()? `<button class="chip" id="toToday">Hoy</button>`:''}
     </div>
     <div id="evList"><div class="spinner"></div></div>`;
-  $('#prevD').onclick = () => { S.date = shiftDate(S.date,-1); renderList(); };
-  $('#nextD').onclick = () => { S.date = shiftDate(S.date,1); renderList(); };
+  const step = week ? 7 : 1;
+  $('#prevD').onclick = () => { S.date = shiftDate(S.date,-step); renderList(); };
+  $('#nextD').onclick = () => { S.date = shiftDate(S.date,step); renderList(); };
   $('#pickD').onchange = e => { if(e.target.value){ S.date=e.target.value; renderList(); } };
   scr.querySelectorAll('[data-f]').forEach(b => b.onclick = () => { S.filter=b.dataset.f; renderList(); });
+  scr.querySelectorAll('[data-m]').forEach(b => b.onclick = () => { S.mode=b.dataset.m; LS.set('alc_staff_mode', S.mode); renderList(); });
   const tt = $('#toToday'); if(tt) tt.onclick = () => { S.date=todayISO(); renderList(); };
 
   let data;
-  try{ data = await api('staff-events?date='+S.date); }
+  try{ data = await api('staff-events?date='+S.date+'&days='+step); }
   catch(e){ $('#evList').innerHTML = `<div class="empty"><b>No se pudo cargar</b>${esc(e.message)}</div>`; return; }
   let evs = data.events;
   if(S.filter==='mine') evs = evs.filter(e => (e.assigned||[]).includes(S.me.id));
   if(!evs.length){
-    $('#evList').innerHTML = `<div class="empty"><b>${S.filter==='mine'?'No tienes eventos asignados':'Sin eventos'}</b>${S.filter==='mine'?'Revisa “Todos” o cambia de día.':'No hay eventos confirmados este día.'}</div>`;
+    const when = week ? 'esta semana' : 'este día';
+    $('#evList').innerHTML = `<div class="empty"><b>${S.filter==='mine'?'No tienes eventos asignados':'Sin eventos'}</b>${S.filter==='mine'?'Revisa “Todos” o cambia de fecha.':'No hay eventos confirmados '+when+'.'}</div>`;
     return;
   }
-  $('#evList').innerHTML = evs.map(cardHTML).join('');
+  let html = '', last = '';
+  evs.forEach(e => { if(week && e.date!==last){ html += dayHeader(e.date); last = e.date; } html += cardHTML(e); });
+  $('#evList').innerHTML = html;
   $('#evList').querySelectorAll('.ev').forEach(c => c.onclick = () => go('event', c.dataset.id));
 }
 function teamName(id){ const u = S.team.find(x=>x.id===id); return u ? u.name : null; }
@@ -376,6 +405,7 @@ async function renderDetail(){
   const scr = $('#screen');
   scr.innerHTML = `<button class="back" id="bk">‹ Eventos</button><div id="det"><div class="spinner"></div></div>`;
   $('#bk').onclick = () => history.length>1 ? history.back() : go('list');
+  S.pending = {};
   try{ S.detail = await api('staff-events?id='+encodeURIComponent(S.evId)); }
   catch(e){ $('#det').innerHTML = `<div class="empty"><b>No se pudo cargar</b>${esc(e.message)}</div>`; return; }
   drawDetail(); startPoll();
@@ -424,36 +454,67 @@ function drawItems(){
     const ov = x.calc!==null && x.calc!==undefined && x.qty!==x.calc;
     const qty = x.qty===null||x.qty===undefined ? '' :
       `<div class="qty ${editable && !x.extra?'edit':''}" ${editable && !x.extra?`data-q="${esc(x.key)}"`:''}><span class="${ov?'ov':''}">${x.qty}</span><small>${esc(x.unit||'')}</small></div>`;
-    return `<div class="item ${s?'on':''}" data-k="${esc(x.key)}"><div class="box"></div><div class="nm"><b>${esc(x.name)}</b>${s?`<small>✓ ${esc(s.name)} · ${hhmm(s.at)}</small>`: (ov?`<small>Calculado: ${x.calc}</small>`:'')}</div>${qty}</div>`;
+    return `<div class="item ${s?'on':''}" data-k="${esc(x.key)}"><div class="box"></div><div class="nm"><b>${esc(x.name)}</b>${s?`<small>${canUncheck(s)?'✓':'🔒'} ${esc(s.name)} · ${hhmm(s.at)}</small>`: (ov?`<small>Calculado: ${x.calc}</small>`:'')}</div>${qty}</div>`;
   }).join('')).join('') || `<div class="empty"><b>Checklist vacío</b>Agrega servicios al evento.</div>`;
   $('#items').querySelectorAll('.item').forEach(el => el.onclick = ev => {
     if(ev.target.closest('[data-q]')) return;
-    toggle(el.dataset.k, !el.classList.contains('on'));
+    const on = el.classList.contains('on');
+    if(on && !canUncheck(st[el.dataset.k])){ toast('🔒 Ya está marcado. Solo el admin puede desmarcar.'); return; }
+    toggle(el.dataset.k, !on);
   });
   $('#items').querySelectorAll('[data-q]').forEach(el => el.onclick = ev => { ev.stopPropagation(); editQty(el.dataset.q); });
 }
+// Cambios locales que aún no confirma el servidor: se respetan sobre cualquier
+// respuesta vieja, para que la palomita no "brinque".
+function overlay(state){
+  const st = { out: Object.assign({}, state.out||{}), in: Object.assign({}, state.in||{}) };
+  for(const [pk, p] of Object.entries(S.pending)){
+    const [phase, key] = pk.split('|');
+    if(p.done) st[phase][key] = st[phase][key] || { by: S.me.id, name: S.me.name, at: p.at }; else delete st[phase][key];
+  }
+  return st;
+}
+const UNDO_MS = 15000;
+function canUncheck(entry){
+  if(isAdmin() || !entry) return true;
+  return entry.by===S.me.id && (Date.now() - Date.parse(entry.at)) < UNDO_MS;
+}
 async function toggle(key, done){
-  const phase = S.tab; const st = S.detail.state; st[phase] = st[phase] || {};
-  const prev = st[phase][key];
-  if(done) st[phase][key] = { name: S.me.name, at: new Date().toISOString() }; else delete st[phase][key];
+  const phase = S.tab, pk = phase+'|'+key;
+  const seq = (S.pending[pk] ? S.pending[pk].seq : 0) + 1;
+  S.pending[pk] = { done, seq, at: new Date().toISOString() };
+  S.detail.state = overlay(S.detail.state);
   drawItems();
   if(navigator.vibrate) try{ navigator.vibrate(10); }catch(e){}
-  try{ S.detail.state = await api('staff-check',{body:{id:S.evId, phase, key, done}}); drawItems(); }
-  catch(e){ if(prev) st[phase][key]=prev; else delete st[phase][key]; drawItems(); toast('No se guardó: '+e.message); }
+  S.inflight++;
+  try{
+    const st = await api('staff-check',{body:{id:S.evId, phase, key, done}});
+    if(S.pending[pk] && S.pending[pk].seq===seq) delete S.pending[pk];
+    S.detail.state = overlay(st);
+  }catch(e){
+    if(S.pending[pk] && S.pending[pk].seq===seq) delete S.pending[pk];
+    toast(/desmarcar/.test(e.message) ? '🔒 '+e.message : 'No se guardó, revisa tu señal');
+    try{ S.detail.state = overlay(await api('staff-check?id='+encodeURIComponent(S.evId))); }catch(_){}
+  }finally{ S.inflight--; }
+  if(S.view==='event') drawItems();
+}
+async function refreshChecks(){
+  if(S.inflight) return;
+  const st = await api('staff-check?id='+encodeURIComponent(S.evId));
+  if(S.inflight) return; // llegó un palomeo mientras consultábamos: gana el local
+  const next = overlay(st);
+  if(JSON.stringify(next)!==JSON.stringify(S.detail.state)){ S.detail.state = next; drawItems(); }
 }
 function startPoll(){
   stopPoll();
   S.poll = setInterval(async () => {
     if(document.hidden || S.view!=='event' || $('.sheet-bg')) return;
-    try{
-      const st = await api('staff-check?id='+encodeURIComponent(S.evId));
-      $('#live') && $('#live').classList.remove('off');
-      if(JSON.stringify(st)!==JSON.stringify(S.detail.state)){ S.detail.state = st; drawItems(); }
-    }catch(e){ $('#live') && $('#live').classList.add('off'); }
+    try{ await refreshChecks(); $('#live') && $('#live').classList.remove('off'); }
+    catch(e){ $('#live') && $('#live').classList.add('off'); }
   }, 4000);
 }
 function stopPoll(){ if(S.poll){ clearInterval(S.poll); S.poll=null; } }
-document.addEventListener('visibilitychange', () => { if(!document.hidden && S.view==='event' && S.detail) api('staff-check?id='+encodeURIComponent(S.evId)).then(st=>{S.detail.state=st; drawItems();}).catch(()=>{}); });
+document.addEventListener('visibilitychange', () => { if(!document.hidden && S.view==='event' && S.detail) refreshChecks().catch(()=>{}); });
 
 async function saveEvent(patch){
   const r = await api('staff-events',{body:{action:'save', event:patch}});

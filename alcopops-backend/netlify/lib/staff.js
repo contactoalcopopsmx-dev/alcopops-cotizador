@@ -4,8 +4,10 @@ import { requireAdmin } from "./auth.js";
 import { serviceTypeFromName, defaultRules } from "./checklist.js";
 
 // Todo lo del staff vive en su propio store, separado de las cotizaciones.
-export const staffStore = () => getStore("staff");
-export const quoteStore = () => getStore("cotizaciones");
+// Lectura "fuerte": siempre trae lo último que se guardó (sin esto, Netlify puede
+// regresar una versión de hace unos segundos y las palomitas "parpadean").
+export const staffStore = () => getStore({ name: "staff", consistency: "strong" });
+export const quoteStore = () => getStore({ name: "cotizaciones", consistency: "strong" });
 
 export const json = (status, obj) =>
   new Response(JSON.stringify(obj), {
