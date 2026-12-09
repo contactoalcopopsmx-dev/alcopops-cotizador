@@ -208,7 +208,7 @@ const LS = {
 };
 const S = {
   token: LS.get('alc_staff_token'), adminKey: LS.get('alc_staff_admin'),
-  me: null, team: [], date: todayISO(), filter: 'all', mode: LS.get('alc_staff_mode') || 'week', pending: {}, inflight: 0,
+  me: null, team: [], date: todayISO(), filter: 'all', mode: LS.get('alc_staff_mode') || 'week', pending: {}, inflight: 0, notion: false,
   view: 'list', evId: null, detail: null, tab: 'out', poll: null, live: true,
   rules: null, rulesType: 'openBar'
 };
@@ -300,7 +300,7 @@ function go(view, id){ S.view=view; S.evId=id||null; history.pushState({view,id}
 window.addEventListener('popstate', e => { const st = e.state || {view:'list'}; S.view=st.view; S.evId=st.id||null; route(); });
 function route(){
   stopPoll(); window.scrollTo(0,0);
-  $('#fab').classList.toggle('hidden', !(S.view==='list' && canEdit()));
+  $('#fab').classList.toggle('hidden', !(S.view==='list' && canEdit() && !S.notion));
   if(S.view==='event') return renderDetail();
   if(S.view==='team') return renderTeam();
   if(S.view==='rules') return renderRules();
@@ -362,21 +362,28 @@ async function renderList(){
   let data;
   try{ data = await api('staff-events?date='+S.date+'&days='+step); }
   catch(e){ $('#evList').innerHTML = `<div class="empty"><b>No se pudo cargar</b>${esc(e.message)}</div>`; return; }
+  S.notion = !!data.notion;
+  $('#fab').classList.toggle('hidden', !(S.view==='list' && canEdit() && !S.notion));
   let evs = data.events;
+  const warn = (data.warnings||[]).length && isAdmin() ? `<div class="hint" style="color:var(--warn);margin:0 4px 12px">⚠ No se pudo leer parte de la agenda de Notion: ${esc(data.warnings[0])}</div>` : '';
   if(S.filter==='mine') evs = evs.filter(e => (e.assigned||[]).includes(S.me.id));
   if(!evs.length){
     const when = week ? 'esta semana' : 'este día';
-    $('#evList').innerHTML = `<div class="empty"><b>${S.filter==='mine'?'No tienes eventos asignados':'Sin eventos'}</b>${S.filter==='mine'?'Revisa “Todos” o cambia de fecha.':'No hay eventos confirmados '+when+'.'}</div>`;
+    $('#evList').innerHTML = warn + `<div class="empty"><b>${S.filter==='mine'?'No tienes eventos asignados':'Sin eventos'}</b>${S.filter==='mine'?'Revisa “Todos” o cambia de fecha.':'No hay eventos confirmados '+when+'.'}</div>`;
     return;
   }
   let html = '', last = '';
   evs.forEach(e => { if(week && e.date!==last){ html += dayHeader(e.date); last = e.date; } html += cardHTML(e); });
-  $('#evList').innerHTML = html;
+  $('#evList').innerHTML = warn + html;
   $('#evList').querySelectorAll('.ev').forEach(c => c.onclick = () => go('event', c.dataset.id));
 }
 function teamName(id){ const u = S.team.find(x=>x.id===id); return u ? u.name : null; }
-function avatarsHTML(ids, needed){
-  const names = (ids||[]).map(id => ({id, n: teamName(id)})).filter(x=>x.n);
+function crewOf(e){
+  if(e.crew && e.crew.length) return e.crew.map(c => { const id = (e.assigned||[]).find(i => { const n = teamName(i); return n && n.toLowerCase().split(' ')[0]===c.name.toLowerCase().split(' ')[0]; }); return {id, n:c.name, role:c.role}; });
+  return (e.assigned||[]).map(id => ({id, n: teamName(id)})).filter(x=>x.n);
+}
+function avatarsHTML(e, needed){
+  const names = crewOf(e);
   const list = names.map(x=>`<span class="a ${S.me&&x.id===S.me.id?'me':''}" title="${esc(x.n)}">${esc(initials(x.n))}</span>`).join('');
   const lbl = names.length ? `${names.length} asignado${names.length>1?'s':''}` : 'Sin equipo asignado';
   const warn = needed && names.length < needed ? ` · <span style="color:var(--warn)">se sugieren ${needed}</span>` : '';
@@ -388,14 +395,15 @@ function barHTML(lbl, p){
 }
 function cardHTML(e){
   const t = e.arrival || e.start;
-  const tags = (e.services||[]).map(s => `<span class="tag">${esc(SERVICE[s.type]||s.type)}${s.type.startsWith('openBar')? ' · '+s.hours+' h' : ''}</span>`).join('');
+  const tags = e.tags && e.tags.length ? e.tags.map(t => `<span class="tag">${esc(t)}</span>`).join('')
+    : (e.services||[]).map(s => `<span class="tag">${esc(SERVICE[s.type]||s.type)}${s.type.startsWith('openBar')? ' · '+s.hours+' h' : ''}</span>`).join('');
   return `<div class="ev" data-id="${esc(e.id)}">
     <div class="row1">
       <div class="time"><small>${e.arrival?'LLEGADA':(e.start?'INICIO':'HORA')}</small>${t?esc(t):'—'}</div>
-      <div style="flex:1;min-width:0"><h3>${esc(e.title)}</h3><div class="place">${esc(e.place||e.address||'Lugar por definir')}${e.guests? ' · '+e.guests+' invitados':''}</div></div>
+      <div style="flex:1;min-width:0"><h3>${esc(e.title)}</h3><div class="place">${esc(e.place||e.address||'Lugar por definir')}${e.guests? ' · '+e.guests+' invitados':''}${e.schedule? '<br>'+esc(e.schedule):''}</div></div>
     </div>
-    <div class="tags">${tags || '<span class="tag warn">Sin servicios</span>'}${e.needsReview && canEdit()? '<span class="tag warn">Revisar servicios</span>':''}${e.source==='manual'?'<span class="tag">Manual</span>':''}</div>
-    ${avatarsHTML(e.assigned, e.staffNeeded)}
+    <div class="tags">${tags || '<span class="tag warn">Sin servicios</span>'}${e.needsReview && canEdit()? '<span class="tag warn">Revisar servicios</span>':''}${e.source==='manual'?'<span class="tag">Manual</span>':''}${e.hoursAssumed && canEdit()?'<span class="tag warn">¿Horas? (5 por defecto)</span>':''}${e.source==='notion' && !(e.services||[]).length?'<span class="tag">Sin checklist automático</span>':''}</div>
+    ${avatarsHTML(e, e.staffNeeded)}
     <div class="bars">${barHTML('CARGA', e.progress.out)}${barHTML('REGRESO', e.progress.in)}</div>
   </div>`;
 }
@@ -416,16 +424,18 @@ function drawDetail(){
   const {event:e, checklist:cl} = S.detail;
   const loc = e.address || e.place;
   const svcRows = cl.summary.map(s => `<div class="svc"><b>${esc(s.label)}</b><span>${s.type.startsWith('openBar') ? `${s.guests} inv · ${s.hours} h · ~${s.drinks} bebidas` : `${s.drinks} ${s.type==='coffee'?'cafés':'cócteles'}`} · ${s.bartenders} pers.</span></div>`).join('') || '<span style="color:var(--warn)">Sin servicios: edita el evento</span>';
-  const team = (e.assigned||[]).map(teamName).filter(Boolean);
+  const team = crewOf(e).map(x => x.n + (x.role && e.crew ? ' ('+x.role.toLowerCase()+')' : ''));
   $('#det').innerHTML = `
-    <div class="dhead"><h2>${esc(e.title)}</h2><div class="folio">${esc(e.folio || 'EVENTO MANUAL')} · ${esc(niceDate(e.date))}</div></div>
-    ${e.needsReview && canEdit() ? `<div class="hint" style="margin:12px 0 0;color:var(--warn)">La cotización tenía varias opciones. Confirma servicios y horas en “Editar evento”.</div>`:''}
+    <div class="dhead"><h2>${esc(e.title)}</h2><div class="folio">${esc(e.folio || (e.source==='notion'?'AGENDA':'EVENTO MANUAL'))} · ${esc(niceDate(e.date))}</div>${e.notionUrl && isAdmin()?`<a class="mini" style="display:inline-block;margin-top:10px" target="_blank" rel="noopener" href="${esc(e.notionUrl)}">Abrir en Notion</a>`:''}</div>
+    ${e.needsReview && canEdit() ? `<div class="hint" style="margin:12px 0 0;color:var(--warn)">${e.source==='notion'?'Falta la cantidad de invitados en Notion.':'La cotización tenía varias opciones. Confirma servicios y horas en “Editar evento”.'}</div>`:''}
+    ${e.hoursAssumed && canEdit() ? `<div class="hint" style="margin:12px 0 0;color:var(--warn)">El servicio dice solo “Open Bar”: se calculó con 5 horas. Si son otras, ajústalo en “Editar evento”.</div>`:''}
     <div class="info">
-      ${(e.arrival||e.start)? `<div class="r"><div class="k">Horario</div><div class="v">${e.arrival?'Llegada <b>'+esc(e.arrival)+'</b>':''}${e.arrival&&e.start?' · ':''}${e.start?'Servicio <b>'+esc(e.start)+'</b>':''}</div></div>`:''}
+      ${(e.arrival||e.start||e.schedule)? `<div class="r"><div class="k">Horario</div><div class="v">${e.arrival?'Llegada <b>'+esc(e.arrival)+'</b>':''}${e.arrival&&e.start?' · ':''}${e.start?'Servicio <b>'+esc(e.start)+'</b>':''}${e.schedule?((e.arrival||e.start)?'<br>':'')+'Evento: '+esc(e.schedule):''}</div></div>`:''}
       <div class="r"><div class="k">Lugar</div><div class="v">${esc([e.place, e.address].filter(Boolean).join('\n') || 'Por definir')}</div>${loc?`<a class="mini" target="_blank" rel="noopener" href="https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(loc+', Ciudad Juárez')}">Maps</a>`:''}</div>
       ${(e.contactName||e.contactPhone)? `<div class="r"><div class="k">Contacto</div><div class="v">${esc(e.contactName)}${e.contactPhone?'<br><span style="color:var(--dim)">'+esc(e.contactPhone)+'</span>':''}</div>${e.contactPhone?`<a class="mini" href="tel:${telLink(e.contactPhone)}">Llamar</a><a class="mini" target="_blank" rel="noopener" href="${waLink(e.contactPhone)}">WA</a>`:''}</div>`:''}
       <div class="r"><div class="k">Servicios</div><div class="v">${svcRows}</div></div>
       <div class="r"><div class="k">Equipo</div><div class="v">${team.length? esc(team.join(', ')) : '<span style="color:var(--mute)">Sin asignar</span>'}${cl.staffNeeded && team.length<cl.staffNeeded? `<br><span style="color:var(--warn);font-size:12.5px">Se sugieren ${cl.staffNeeded} personas</span>`:''}</div></div>
+      ${e.theme? `<div class="r"><div class="k">Tema</div><div class="v">${esc(e.theme)}</div></div>`:''}
       ${e.notes? `<div class="r"><div class="k">Notas</div><div class="v">${esc(e.notes)}</div></div>`:''}
     </div>
     ${canEdit()? `<button class="btn ghost" id="editEv">Editar evento</button>`:''}
@@ -434,7 +444,7 @@ function drawDetail(){
     <div id="items"></div>
     ${canEdit() && S.tab==='out' ? `<button class="addline" id="addItem">+ Agregar artículo</button>`:''}`;
   $('#det').querySelectorAll('[data-t]').forEach(b => b.onclick = () => { S.tab=b.dataset.t; drawDetail(); });
-  const ee = $('#editEv'); if(ee) ee.onclick = () => editEvent(e);
+  const ee = $('#editEv'); if(ee) ee.onclick = () => e.source==='notion' ? editNotionEvent(e) : editEvent(e);
   const ai = $('#addItem'); if(ai) ai.onclick = () => addExtra();
   drawItems();
 }
@@ -560,6 +570,41 @@ function svcBoxHTML(s, i){
       ${ob ? `<div class="fld" style="margin:0"><label>Horas</label><input class="in sv-h" type="number" inputmode="decimal" value="${s.hours||5}"></div>`
            : `<div class="fld" style="margin:0"><label>${s.type==='coffee'?'Cafés':'Cócteles'}</label><input class="in sv-u" type="number" inputmode="numeric" value="${s.units||s.guests||''}"></div>`}
     </div></div>`;
+}
+function editNotionEvent(e){
+  let svcs = (e.services||[]).map(s=>Object.assign({},s));
+  sheet('Editar evento', `
+    <div class="hint">Nombre, fecha, lugar, invitados, contacto y equipo se editan en Notion. Aquí solo lo que necesita el equipo.</div>
+    <div class="grid2">
+      <div class="fld"><label>Hora de llegada</label><input class="in" id="eA" type="time" value="${esc(e.arrival||'')}"></div>
+      <div class="fld"><label>Inicio del servicio</label><input class="in" id="eS" type="time" value="${esc(e.start||'')}"></div>
+    </div>
+    <div class="fld"><label>Servicios para el checklist</label><div id="svcs"></div><button class="addline" id="addSvc" type="button" style="margin-top:0">+ Servicio</button></div>
+    <div class="fld"><label>Notas para el equipo</label><textarea class="in" id="eN" placeholder="Acceso, menú especial, etc.">${esc(e.notes||'')}</textarea></div>
+    <div class="err" id="eErr"></div>
+    <div class="row-btns"><button class="btn" id="eSave">Guardar</button>${e.notionUrl && isAdmin()?`<a class="btn ghost" style="text-align:center;text-decoration:none" target="_blank" rel="noopener" href="${esc(e.notionUrl)}">Abrir en Notion</a>`:''}</div>`,
+  el => {
+    const drawSvcs = () => {
+      el.querySelector('#svcs').innerHTML = svcs.map(svcBoxHTML).join('');
+      el.querySelectorAll('.svcbox').forEach(box => {
+        const i = +box.dataset.i;
+        box.querySelector('.sv-type').onchange = ev => { svcs[i].type = ev.target.value; drawSvcs(); };
+        box.querySelector('.sv-del').onclick = () => { svcs.splice(i,1); drawSvcs(); };
+        box.querySelector('.sv-g').oninput = ev => svcs[i].guests = +ev.target.value||0;
+        const h = box.querySelector('.sv-h'); if(h) h.oninput = ev => svcs[i].hours = +ev.target.value||0;
+        const u = box.querySelector('.sv-u'); if(u) u.oninput = ev => svcs[i].units = +ev.target.value||0;
+      });
+    };
+    drawSvcs();
+    el.querySelector('#addSvc').onclick = () => { svcs.push({type:'cocktail', guests:e.guests||0, units:e.guests||0}); drawSvcs(); };
+    el.querySelector('#eSave').onclick = async () => {
+      const btn = el.querySelector('#eSave'); btn.disabled = true;
+      try{
+        await saveEvent({ id:e.id, arrival: el.querySelector('#eA').value, start: el.querySelector('#eS').value, notes: el.querySelector('#eN').value.trim(), services: svcs });
+        closeSheet(); toast('Guardado'); await reloadDetail();
+      }catch(err){ el.querySelector('#eErr').textContent = err.message; btn.disabled=false; }
+    };
+  });
 }
 function editEvent(e){
   const isNew = !e;

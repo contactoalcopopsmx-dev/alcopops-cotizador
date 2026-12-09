@@ -2,6 +2,7 @@ import { getStore } from "@netlify/blobs";
 import { randomBytes, scryptSync, timingSafeEqual } from "node:crypto";
 import { requireAdmin } from "./auth.js";
 import { serviceTypeFromName, defaultRules } from "./checklist.js";
+import { notionEnabled, notionEventsInRange, notionPage, notionServices, notionTimes } from "./notion.js";
 
 // Todo lo del staff vive en su propio store, separado de las cotizaciones.
 // Lectura "fuerte": siempre trae lo último que se guardó (sin esto, Netlify puede
@@ -167,17 +168,92 @@ export function eventFromManual(m) {
 
 const isActiveQuote = (x) => x && (x.confirmed || x.paid) && !x.archived && !x.deleted;
 
-// Junta los eventos de un rango de fechas: cotizaciones confirmadas/pagadas + eventos manuales.
+// ---------- Notion → evento ----------
+const nkey = (s) => String(s || "").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").trim();
+function matchUsers(names, users) {
+  const ids = [];
+  for (const n of names) {
+    const k = nkey(n);
+    const u = users.find((x) => x.active !== false && (nkey(x.name) === k || nkey(x.name).split(/\s+/)[0] === k || nkey(x.user) === k));
+    if (u && !ids.includes(u.id)) ids.push(u.id);
+  }
+  return ids;
+}
+
+export function eventFromNotion(raw, ov, quote, users) {
+  const o = ov || {};
+  const ns = notionServices(raw);
+  const base = quote ? eventFromQuote(quote, null) : null;
+  const svcs = o.services && o.services.length ? o.services
+    : ns.services.length ? ns.services
+    : base ? base.services : [];
+  const crew = [
+    ...raw.leads.map((n) => ({ name: n, role: "Encargado" })),
+    ...raw.bartenders.filter((n) => nkey(n) !== "bartender").map((n) => ({ name: n, role: "Bartender" }))
+  ];
+  const { start } = notionTimes(raw);
+  return {
+    id: "N-" + raw.id,
+    source: "notion",
+    notionUrl: raw.url,
+    folio: raw.folio || "",
+    title: raw.name || (base && base.title) || "Evento",
+    client: raw.client || (base && base.client) || "",
+    eventType: base ? base.eventType : "",
+    date: raw.dateStart.slice(0, 10),
+    place: raw.place || (base && base.place) || "",
+    address: "",
+    arrival: o.arrival || "",
+    start: o.start || start,
+    schedule: raw.schedule,
+    contactName: raw.client || (base && base.contactName) || "",
+    contactPhone: raw.phone || (base && base.contactPhone) || "",
+    theme: raw.theme,
+    notes: o.notes || "",
+    guests: raw.guests || (base && base.guests) || 0,
+    services: svcs,
+    tags: raw.services,
+    hoursAssumed: !(o.services && o.services.length) && ns.defaultHours,
+    needsReview: !(o.services && o.services.length) && ns.needsReview,
+    crew,
+    assigned: matchUsers(crew.map((c) => c.name), users),
+    qtyOverrides: o.qtyOverrides || {},
+    extraItems: o.extraItems || [],
+    paid: base ? base.paid : false,
+    hidden: false
+  };
+}
+
+// Junta los eventos de un rango de fechas:
+// agenda de Notion + cotizaciones confirmadas/pagadas (las que no estén ya en Notion por folio) + manuales.
 export async function loadEvents(from, to) {
   const qs = quoteStore();
   const ss = staffStore();
   const index = await readJSON(qs, "_index", []);
   const manual = await readJSON(ss, "_manual", []); // [{id, date}]
+  const users = await readJSON(ss, "_users", []);
   const inRange = (d) => d && d >= from && d <= to;
-
   const events = [];
+  const warnings = [];
+  const linkedFolios = new Set();
+
+  if (notionEnabled()) {
+    const { raws, errors } = await notionEventsInRange(from, to);
+    warnings.push(...errors);
+    await Promise.all(raws.map(async (raw) => {
+      const ov = await readJSON(ss, "ev_N-" + raw.id, null);
+      let quote = null;
+      if (raw.folio) {
+        linkedFolios.add(raw.folio);
+        quote = await readJSON(qs, raw.folio, null);
+      }
+      const ev = eventFromNotion(raw, ov, quote, users);
+      if (inRange(ev.date)) events.push(ev);
+    }));
+  }
+
   const candidates = (Array.isArray(index) ? index : []).filter((x) => {
-    if (!isActiveQuote(x)) return false;
+    if (!isActiveQuote(x) || linkedFolios.has(String(x.folio).toUpperCase())) return false;
     const d = x.eventDateISO || toISODate(x.eventDate);
     return !d || inRange(d); // sin fecha legible: se revisa el registro completo
   });
@@ -196,6 +272,7 @@ export async function loadEvents(from, to) {
   }));
 
   events.sort((a, b) => (a.date + (a.arrival || a.start || "99")).localeCompare(b.date + (b.arrival || b.start || "99")));
+  events.warnings = warnings;
   return events;
 }
 
@@ -204,6 +281,16 @@ export async function loadEvent(id) {
   if (String(id).startsWith("M-")) {
     const doc = await readJSON(ss, "ev_" + id, null);
     return doc ? eventFromManual(doc) : null;
+  }
+  if (String(id).startsWith("N-")) {
+    if (!notionEnabled()) return null;
+    let raw;
+    try { raw = await notionPage(id.slice(2)); } catch (e) { if (e.status === 404) return null; throw e; }
+    if (raw.archived) return null;
+    const ov = await readJSON(ss, "ev_" + id, null);
+    const quote = raw.folio ? await readJSON(quoteStore(), raw.folio, null) : null;
+    const users = await readJSON(ss, "_users", []);
+    return eventFromNotion(raw, ov, quote, users);
   }
   const q = await readJSON(quoteStore(), id, null);
   if (!q) return null;

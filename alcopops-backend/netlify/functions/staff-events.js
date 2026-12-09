@@ -3,6 +3,10 @@ import {
   loadEvents, loadEvent, loadRules, newId, toISODate
 } from "../lib/staff.js";
 import { buildChecklist, SERVICE_TYPES } from "../lib/checklist.js";
+import { notionEnabled } from "../lib/notion.js";
+
+// En eventos de Notion, lo demás se edita en Notion.
+const NOTION_EDITABLE = ["arrival", "start", "notes", "services", "qtyOverrides", "extraItems"];
 
 // GET ?date=YYYY-MM-DD[&days=N]  → eventos del día (o rango) con su avance
 // GET ?id=...                    → evento + checklist + palomitas
@@ -58,7 +62,7 @@ export default async (req) => {
           progress: { out: progress(cl.outbound, st.out), in: progress(cl.inbound, st.in) }
         };
       }));
-      return json(200, { date, days, events: out });
+      return json(200, { date, days, events: out, notion: notionEnabled(), warnings: events.warnings || [] });
     }
 
     if (req.method !== "POST") return json(405, { error: "Método no permitido" });
@@ -68,7 +72,8 @@ export default async (req) => {
     if (b.action === "save") {
       const e = b.event || {};
       const patch = {};
-      for (const k of EDITABLE) if (k in e) patch[k] = e[k];
+      const allowed = String(e.id || "").startsWith("N-") ? NOTION_EDITABLE : EDITABLE;
+      for (const k of allowed) if (k in e) patch[k] = e[k];
       if ("services" in patch) patch.services = cleanServices(patch.services);
       if ("date" in patch) patch.date = toISODate(patch.date);
       if ("assigned" in patch) patch.assigned = (patch.assigned || []).map(String).slice(0, 30);
@@ -80,6 +85,7 @@ export default async (req) => {
 
       let id = e.id;
       if (!id) {
+        if (notionEnabled()) return json(400, { error: "Los eventos se agendan en Notion" });
         // Evento manual nuevo
         if (!patch.date) return json(400, { error: "Falta la fecha" });
         id = "M-" + newId();
@@ -107,6 +113,7 @@ export default async (req) => {
     if (b.action === "delete") {
       if (!isAdmin(me)) return json(403, { error: "Solo el admin puede borrar eventos" });
       const id = String(b.id || "");
+      if (id.startsWith("N-")) return json(400, { error: "Los eventos de Notion se borran en Notion" });
       if (id.startsWith("M-")) {
         try { await ss.delete("ev_" + id); } catch (e) {}
         const idx = (await readJSON(ss, "_manual", [])).filter((x) => x.id !== id);
