@@ -1,0 +1,13 @@
+{
+  "name": "Alcopops Staff",
+  "short_name": "Alcopops",
+  "start_url": "/staff/",
+  "scope": "/staff/",
+  "display": "standalone",
+  "background_color": "#121210",
+  "theme_color": "#121210",
+  "icons": [
+    { "src": "/staff/icon.png", "sizes": "180x180", "type": "image/png" },
+    { "src": "/staff/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" }
+  ]
+}

@@ -41,7 +41,7 @@ export default async (req) => {
         if (!/^\d{4,8}$/.test(String(b.pin))) return json(400, { error: "El PIN debe ser de 4 a 8 números" });
         Object.assign(u, hashPin(b.pin));
       }
-      Object.assign(u, { name, user, role });
+      Object.assign(u, { name, user, role, fullCalendar: !!b.fullCalendar });
       await store.setJSON("_users", users);
       return json(200, { ok: true, user: publicUser(u) });
     }

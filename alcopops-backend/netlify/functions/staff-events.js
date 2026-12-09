@@ -1,6 +1,6 @@
 import {
   staffStore, readJSON, json, getCaller, canEditEvents, isAdmin,
-  loadEvents, loadEvent, loadRules, newId, toISODate
+  loadEvents, loadEvent, loadRules, newId, toISODate, staffWindow, isLimited
 } from "../lib/staff.js";
 import { buildChecklist, SERVICE_TYPES } from "../lib/checklist.js";
 import { notionEnabled } from "../lib/notion.js";
@@ -44,25 +44,39 @@ export default async (req) => {
       if (id) {
         const ev = await loadEvent(id);
         if (!ev) return json(404, { error: "Evento no encontrado" });
+        if (isLimited(me)) {
+          const w = staffWindow();
+          if (!ev.date || ev.date < w.from || ev.date > w.to) return json(403, { error: "Este evento ya no está disponible" });
+        }
         const checklist = buildChecklist(ev, rules);
         const state = await readJSON(ss, "chk_" + id, { out: {}, in: {} });
-        return json(200, { event: ev, checklist, state });
+        const acks = await readJSON(ss, "ack_" + id, {});
+        return json(200, { event: ev, checklist, state, acks });
       }
-      const date = toISODate(url.searchParams.get("date")) || new Date().toISOString().slice(0, 10);
+      let date = toISODate(url.searchParams.get("date")) || new Date().toISOString().slice(0, 10);
       const days = Math.min(31, Math.max(1, parseInt(url.searchParams.get("days") || "1", 10)));
-      const end = new Date(date + "T12:00:00Z");
-      end.setUTCDate(end.getUTCDate() + days - 1);
-      const events = await loadEvents(date, end.toISOString().slice(0, 10));
+      const endD = new Date(date + "T12:00:00Z");
+      endD.setUTCDate(endD.getUTCDate() + days - 1);
+      let to = endD.toISOString().slice(0, 10);
+      let limited = null;
+      if (isLimited(me)) {
+        // Bartenders: siempre su semana, nunca eventos pasados ni lejanos.
+        limited = staffWindow();
+        date = limited.from; to = limited.to;
+      }
+      const events = await loadEvents(date, to);
       const out = await Promise.all(events.map(async (ev) => {
         const cl = buildChecklist(ev, rules);
         const st = await readJSON(ss, "chk_" + ev.id, { out: {}, in: {} });
+        const acks = (ev.assigned || []).length ? await readJSON(ss, "ack_" + ev.id, {}) : {};
         return {
+          acks,
           ...ev, qtyOverrides: undefined, extraItems: undefined,
           staffNeeded: cl.staffNeeded,
           progress: { out: progress(cl.outbound, st.out), in: progress(cl.inbound, st.in) }
         };
       }));
-      return json(200, { date, days, events: out, notion: notionEnabled(), warnings: events.warnings || [] });
+      return json(200, { date, days, events: out, notion: notionEnabled(), warnings: events.warnings || [], window: limited });
     }
 
     if (req.method !== "POST") return json(405, { error: "Método no permitido" });

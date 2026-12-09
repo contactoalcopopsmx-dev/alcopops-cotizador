@@ -9,6 +9,11 @@
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="apple-mobile-web-app-title" content="Alcopops Staff">
 <link rel="apple-touch-icon" href="/staff/icon.png">
+<link rel="manifest" href="/staff/manifest.webmanifest">
+<script>
+  // La app vive en /staff/ (ahí funcionan los avisos). Si entran por la raíz, se pasa ahí.
+  if(!/^\/staff\//.test(location.pathname)) location.replace('/staff/' + location.hash);
+</script>
 <link rel="icon" href="/staff/icon.png">
 <title>Alcopops · Staff</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -61,6 +66,13 @@
   .avatars .a{width:28px;height:28px;border-radius:50%;background:var(--card2);border:2px solid var(--card);display:grid;place-items:center;font-size:10.5px;font-weight:700;margin-left:-8px;color:var(--bone)}
   .avatars .a:first-child{margin-left:0}
   .avatars .a.me{background:var(--olive);color:#111}
+  .avatars .a.ok{box-shadow:0 0 0 2px var(--ok)}
+  .avatars .a.no{box-shadow:0 0 0 2px var(--bad);opacity:.6}
+  .ack{background:var(--card);border:1px solid var(--olive);border-radius:16px;padding:14px;margin-top:14px}
+  .ack b{font-family:Sora;font-size:15px}
+  .ack .btns{display:grid;grid-template-columns:2fr 1fr;gap:8px;margin-top:10px}
+  .ack .btns .btn{padding:12px;font-size:14px}
+  .ack.done{border-color:var(--line);display:flex;align-items:center;gap:10px;font-size:13.5px}
   .bars{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-top:14px}
   .bar label{display:flex;justify-content:space-between;font-size:11px;font-weight:600;color:var(--dim);margin-bottom:5px;letter-spacing:.04em}
   .bar .t{height:6px;background:var(--card2);border-radius:9px;overflow:hidden}
@@ -292,6 +304,7 @@ async function start(me){
   S.me = me; $('#vLogin').classList.add('hidden'); $('#vApp').classList.remove('hidden');
   $('#meChip').innerHTML = me.role==='admin' ? 'Admin' : esc(me.name.split(' ')[0]) + ' <span style="color:var(--mute);font-weight:500">· '+ROLES[me.role]+'</span>';
   try{ S.team = await api('staff-users'); }catch(e){ S.team=[]; }
+  await initPush();
   route();
 }
 
@@ -309,6 +322,7 @@ function route(){
 $('#menuBtn').onclick = () => {
   const opts = [];
   opts.push(['Eventos', ()=>go('list')]);
+  opts.push(['🔔 Avisos', ()=>pushSheet()]);
   if(isAdmin()){ opts.push(['Equipo', ()=>go('team')]); opts.push(['Reglas del checklist', ()=>go('rules')]); }
   opts.push(['Cerrar sesión', ()=>logout()]);
   sheet('Menú', `<div class="row-btns" style="margin-top:0">${opts.map((o,i)=>`<button class="btn ${i===opts.length-1?'danger':'ghost'}" data-i="${i}">${o[0]}</button>`).join('')}</div>`,
@@ -334,27 +348,31 @@ function dayHeader(iso){
 }
 async function renderList(){
   const scr = $('#screen');
+  const limited = S.me.role!=='admin' && !S.me.fullCalendar;
+  if(limited){ S.mode='week'; S.date=todayISO(); }
   const week = S.mode==='week';
-  const [title, sub] = week ? weekLabel(S.date) : [relDay(S.date), niceDate(S.date)];
+  const [title, sub] = limited ? ['Esta semana', weekLabel(S.date)[1]] : week ? weekLabel(S.date) : [relDay(S.date), niceDate(S.date)];
   scr.innerHTML = `
     <div class="datenav">
-      <button class="iconbtn" id="prevD">‹</button>
-      <div class="mid"><b>${esc(title.charAt(0).toUpperCase()+title.slice(1))}</b><span>${esc(sub)}</span><input type="date" id="pickD" value="${S.date}"></div>
-      <button class="iconbtn" id="nextD">›</button>
+      ${limited?'':'<button class="iconbtn" id="prevD">‹</button>'}
+      <div class="mid"><b>${esc(title.charAt(0).toUpperCase()+title.slice(1))}</b><span id="wkSub">${esc(sub)}</span>${limited?'':`<input type="date" id="pickD" value="${S.date}">`}</div>
+      ${limited?'':'<button class="iconbtn" id="nextD">›</button>'}
     </div>
     <div class="filters">
-      <button class="chip ${week?'on':''}" data-m="week">Semana</button>
+      ${limited?'':`<button class="chip ${week?'on':''}" data-m="week">Semana</button>
       <button class="chip ${!week?'on':''}" data-m="day">Día</button>
-      <span style="width:1px;background:var(--line);margin:4px 2px"></span>
+      <span style="width:1px;background:var(--line);margin:4px 2px"></span>`}
       <button class="chip ${S.filter==='all'?'on':''}" data-f="all">Todos</button>
       ${S.me.role!=='admin' ? `<button class="chip ${S.filter==='mine'?'on':''}" data-f="mine">Míos</button>`:''}
-      ${S.date!==todayISO()? `<button class="chip" id="toToday">Hoy</button>`:''}
+      ${!limited && S.date!==todayISO()? `<button class="chip" id="toToday">Hoy</button>`:''}
     </div>
     <div id="evList"><div class="spinner"></div></div>`;
   const step = week ? 7 : 1;
-  $('#prevD').onclick = () => { S.date = shiftDate(S.date,-step); renderList(); };
-  $('#nextD').onclick = () => { S.date = shiftDate(S.date,step); renderList(); };
-  $('#pickD').onchange = e => { if(e.target.value){ S.date=e.target.value; renderList(); } };
+  if(!limited){
+    $('#prevD').onclick = () => { S.date = shiftDate(S.date,-step); renderList(); };
+    $('#nextD').onclick = () => { S.date = shiftDate(S.date,step); renderList(); };
+    $('#pickD').onchange = e => { if(e.target.value){ S.date=e.target.value; renderList(); } };
+  }
   scr.querySelectorAll('[data-f]').forEach(b => b.onclick = () => { S.filter=b.dataset.f; renderList(); });
   scr.querySelectorAll('[data-m]').forEach(b => b.onclick = () => { S.mode=b.dataset.m; LS.set('alc_staff_mode', S.mode); renderList(); });
   const tt = $('#toToday'); if(tt) tt.onclick = () => { S.date=todayISO(); renderList(); };
@@ -363,6 +381,7 @@ async function renderList(){
   try{ data = await api('staff-events?date='+S.date+'&days='+step); }
   catch(e){ $('#evList').innerHTML = `<div class="empty"><b>No se pudo cargar</b>${esc(e.message)}</div>`; return; }
   S.notion = !!data.notion;
+  if(data.window && $('#wkSub')) $('#wkSub').textContent = weekLabel(data.window.from)[1];
   $('#fab').classList.toggle('hidden', !(S.view==='list' && canEdit() && !S.notion));
   let evs = data.events;
   const warn = (data.warnings||[]).length && isAdmin() ? `<div class="hint" style="color:var(--warn);margin:0 4px 12px">⚠ No se pudo leer parte de la agenda de Notion: ${esc(data.warnings[0])}</div>` : '';
@@ -374,7 +393,8 @@ async function renderList(){
   }
   let html = '', last = '';
   evs.forEach(e => { if(week && e.date!==last){ html += dayHeader(e.date); last = e.date; } html += cardHTML(e); });
-  $('#evList').innerHTML = warn + html;
+  $('#evList').innerHTML = pushBanner() + warn + html;
+  bindPushBanner();
   $('#evList').querySelectorAll('.ev').forEach(c => c.onclick = () => go('event', c.dataset.id));
 }
 function teamName(id){ const u = S.team.find(x=>x.id===id); return u ? u.name : null; }
@@ -382,10 +402,14 @@ function crewOf(e){
   if(e.crew && e.crew.length) return e.crew.map(c => { const id = (e.assigned||[]).find(i => { const n = teamName(i); return n && n.toLowerCase().split(' ')[0]===c.name.toLowerCase().split(' ')[0]; }); return {id, n:c.name, role:c.role}; });
   return (e.assigned||[]).map(id => ({id, n: teamName(id)})).filter(x=>x.n);
 }
+const ackOf = (e, id) => id && e.acks && e.acks[id] ? e.acks[id].status : null;
 function avatarsHTML(e, needed){
   const names = crewOf(e);
-  const list = names.map(x=>`<span class="a ${S.me&&x.id===S.me.id?'me':''}" title="${esc(x.n)}">${esc(initials(x.n))}</span>`).join('');
-  const lbl = names.length ? `${names.length} asignado${names.length>1?'s':''}` : 'Sin equipo asignado';
+  const list = names.map(x=>`<span class="a ${S.me&&x.id===S.me.id?'me':''} ${ackOf(e,x.id)||''}" title="${esc(x.n)}">${esc(initials(x.n))}</span>`).join('');
+  const withUser = names.filter(x=>x.id);
+  const okN = withUser.filter(x=>ackOf(e,x.id)==='ok').length, noN = withUser.filter(x=>ackOf(e,x.id)==='no').length;
+  const ackTxt = withUser.length ? ` · ${okN}/${withUser.length} confirmados${noN?` · <span style="color:var(--bad)">${noN} no puede${noN>1?'n':''}</span>`:''}` : '';
+  const lbl = names.length ? `${names.length} asignado${names.length>1?'s':''}${ackTxt}` : 'Sin equipo asignado';
   const warn = needed && names.length < needed ? ` · <span style="color:var(--warn)">se sugieren ${needed}</span>` : '';
   return `<div class="avatars"><div style="display:flex">${list}</div><span>${lbl}${warn}</span></div>`;
 }
@@ -402,7 +426,7 @@ function cardHTML(e){
       <div class="time"><small>${e.arrival?'LLEGADA':(e.start?'INICIO':'HORA')}</small>${t?esc(t):'—'}</div>
       <div style="flex:1;min-width:0"><h3>${esc(e.title)}</h3><div class="place">${esc(e.place||e.address||'Lugar por definir')}${e.guests? ' · '+e.guests+' invitados':''}${e.schedule? '<br>'+esc(e.schedule):''}</div></div>
     </div>
-    <div class="tags">${tags || '<span class="tag warn">Sin servicios</span>'}${e.needsReview && canEdit()? '<span class="tag warn">Revisar servicios</span>':''}${e.source==='manual'?'<span class="tag">Manual</span>':''}${e.hoursAssumed && canEdit()?'<span class="tag warn">¿Horas? (5 por defecto)</span>':''}${e.source==='notion' && !(e.services||[]).length?'<span class="tag">Sin checklist automático</span>':''}</div>
+    <div class="tags">${tags || '<span class="tag warn">Sin servicios</span>'}${e.needsReview && canEdit()? '<span class="tag warn">Revisar servicios</span>':''}${e.source==='manual'?'<span class="tag">Manual</span>':''}${e.hoursAssumed && canEdit()?'<span class="tag warn">¿Horas? (5 por defecto)</span>':''}${(e.assigned||[]).includes(S.me.id) && !ackOf(e,S.me.id)?'<span class="tag warn">Confirma tu asistencia</span>':''}${ackOf(e,S.me.id)==='ok'?'<span class="tag ok">✓ Confirmaste</span>':''}${e.source==='notion' && !(e.services||[]).length?'<span class="tag">Sin checklist automático</span>':''}</div>
     ${avatarsHTML(e, e.staffNeeded)}
     <div class="bars">${barHTML('CARGA', e.progress.out)}${barHTML('REGRESO', e.progress.in)}</div>
   </div>`;
@@ -424,9 +448,16 @@ function drawDetail(){
   const {event:e, checklist:cl} = S.detail;
   const loc = e.address || e.place;
   const svcRows = cl.summary.map(s => `<div class="svc"><b>${esc(s.label)}</b><span>${s.type.startsWith('openBar') ? `${s.guests} inv · ${s.hours} h · ~${s.drinks} bebidas` : `${s.drinks} ${s.type==='coffee'?'cafés':'cócteles'}`} · ${s.bartenders} pers.</span></div>`).join('') || '<span style="color:var(--warn)">Sin servicios: edita el evento</span>';
-  const team = crewOf(e).map(x => x.n + (x.role && e.crew ? ' ('+x.role.toLowerCase()+')' : ''));
+  e.acks = S.detail.acks || {};
+  const icon = st => st==='ok' ? ' ✓' : st==='no' ? ' ✗' : '';
+  const team = crewOf(e).map(x => x.n + (x.role && e.crew ? ' ('+x.role.toLowerCase()+')' : '') + (x.id ? (icon(ackOf(e,x.id)) || ' ⏳') : ''));
+  const mine = (e.assigned||[]).includes(S.me.id);
+  const myAck = e.acks[S.me.id];
+  const ackBox = !mine ? '' : !myAck ? `<div class="ack"><b>¿Vas a este evento?</b><div class="hint" style="margin:4px 0 0">Confirma para que Erick sepa que estás enterado.</div><div class="btns"><button class="btn" id="ackOk">✓ Enterado</button><button class="btn danger" id="ackNo">No puedo</button></div></div>`
+    : `<div class="ack done">${myAck.status==='ok'?'<span style="color:var(--ok);font-size:18px">✓</span> Confirmaste':'<span style="color:var(--bad);font-size:18px">✗</span> Avisaste que no puedes ir'} · ${hhmm(myAck.at)}<button class="mini" id="ackChange" style="margin-left:auto">Cambiar</button></div>`;
   $('#det').innerHTML = `
     <div class="dhead"><h2>${esc(e.title)}</h2><div class="folio">${esc(e.folio || (e.source==='notion'?'AGENDA':'EVENTO MANUAL'))} · ${esc(niceDate(e.date))}</div>${e.notionUrl && isAdmin()?`<a class="mini" style="display:inline-block;margin-top:10px" target="_blank" rel="noopener" href="${esc(e.notionUrl)}">Abrir en Notion</a>`:''}</div>
+    ${ackBox}
     ${e.needsReview && canEdit() ? `<div class="hint" style="margin:12px 0 0;color:var(--warn)">${e.source==='notion'?'Falta la cantidad de invitados en Notion.':'La cotización tenía varias opciones. Confirma servicios y horas en “Editar evento”.'}</div>`:''}
     ${e.hoursAssumed && canEdit() ? `<div class="hint" style="margin:12px 0 0;color:var(--warn)">El servicio dice solo “Open Bar”: se calculó con 5 horas. Si son otras, ajústalo en “Editar evento”.</div>`:''}
     <div class="info">
@@ -434,7 +465,7 @@ function drawDetail(){
       <div class="r"><div class="k">Lugar</div><div class="v">${esc([e.place, e.address].filter(Boolean).join('\n') || 'Por definir')}</div>${loc?`<a class="mini" target="_blank" rel="noopener" href="https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(loc+', Ciudad Juárez')}">Maps</a>`:''}</div>
       ${(e.contactName||e.contactPhone)? `<div class="r"><div class="k">Contacto</div><div class="v">${esc(e.contactName)}${e.contactPhone?'<br><span style="color:var(--dim)">'+esc(e.contactPhone)+'</span>':''}</div>${e.contactPhone?`<a class="mini" href="tel:${telLink(e.contactPhone)}">Llamar</a><a class="mini" target="_blank" rel="noopener" href="${waLink(e.contactPhone)}">WA</a>`:''}</div>`:''}
       <div class="r"><div class="k">Servicios</div><div class="v">${svcRows}</div></div>
-      <div class="r"><div class="k">Equipo</div><div class="v">${team.length? esc(team.join(', ')) : '<span style="color:var(--mute)">Sin asignar</span>'}${cl.staffNeeded && team.length<cl.staffNeeded? `<br><span style="color:var(--warn);font-size:12.5px">Se sugieren ${cl.staffNeeded} personas</span>`:''}</div></div>
+      <div class="r"><div class="k">Equipo</div><div class="v">${team.length? esc(team.join(', ')).replace(/ ✗/g,' <span style="color:var(--bad)">✗</span>').replace(/ ✓/g,' <span style="color:var(--ok)">✓</span>') : '<span style="color:var(--mute)">Sin asignar</span>'}${cl.staffNeeded && team.length<cl.staffNeeded? `<br><span style="color:var(--warn);font-size:12.5px">Se sugieren ${cl.staffNeeded} personas</span>`:''}</div></div>
       ${e.theme? `<div class="r"><div class="k">Tema</div><div class="v">${esc(e.theme)}</div></div>`:''}
       ${e.notes? `<div class="r"><div class="k">Notas</div><div class="v">${esc(e.notes)}</div></div>`:''}
     </div>
@@ -444,6 +475,10 @@ function drawDetail(){
     <div id="items"></div>
     ${canEdit() && S.tab==='out' ? `<button class="addline" id="addItem">+ Agregar artículo</button>`:''}`;
   $('#det').querySelectorAll('[data-t]').forEach(b => b.onclick = () => { S.tab=b.dataset.t; drawDetail(); });
+  const sendAck = async (status) => { try{ const r = await api('staff-ack',{body:{id:S.evId, status}}); S.detail.acks = r.acks; drawDetail(); toast(status==='ok'?'¡Gracias! Confirmado':'Listo, ya le avisamos'); }catch(err){ toast(err.message); } };
+  const ao = $('#ackOk'); if(ao) ao.onclick = () => sendAck('ok');
+  const an = $('#ackNo'); if(an) an.onclick = () => { if(confirmTwice(an)) sendAck('no'); };
+  const ac = $('#ackChange'); if(ac) ac.onclick = () => { S.detail.acks = Object.assign({}, S.detail.acks); delete S.detail.acks[S.me.id]; drawDetail(); };
   const ee = $('#editEv'); if(ee) ee.onclick = () => e.source==='notion' ? editNotionEvent(e) : editEvent(e);
   const ai = $('#addItem'); if(ai) ai.onclick = () => addExtra();
   drawItems();
@@ -689,12 +724,12 @@ function confirmTwice(btn){
 async function renderTeam(){
   const scr = $('#screen');
   scr.innerHTML = `<button class="back" id="bk">‹ Eventos</button><h2 style="font-size:22px;margin-bottom:6px">Equipo</h2>
-    <div class="hint" style="margin:6px 0 16px">Cada persona entra con su usuario y PIN. <b>Encargado</b> puede crear y editar eventos y ajustar cantidades; <b>Bartender</b> solo ve eventos y palomea.</div>
+    <div class="hint" style="margin:6px 0 16px">Cada persona entra con su usuario y PIN. <b>Encargado</b> puede editar eventos y ajustar cantidades; <b>Bartender</b> solo palomea. Todos ven solo de hoy a 7 días, salvo a quien le actives <b>📅 todas las fechas</b>.</div>
     <div id="tl"><div class="spinner"></div></div><button class="btn" id="addU" style="margin-top:8px">+ Agregar persona</button>`;
   $('#bk').onclick = () => go('list');
   $('#addU').onclick = () => editUser(null);
   try{ S.team = await api('staff-users'); }catch(e){ toast(e.message); }
-  $('#tl').innerHTML = S.team.length ? S.team.map(u => `<div class="lrow"><span class="avatars" style="margin:0"><span class="a">${esc(initials(u.name))}</span></span><div class="nm"><b>${esc(u.name)}</b><small>${esc(u.user)} · ${ROLES[u.role]||u.role}</small></div><button class="mini" data-u="${u.id}">Editar</button></div>`).join('')
+  $('#tl').innerHTML = S.team.length ? S.team.map(u => `<div class="lrow"><span class="avatars" style="margin:0"><span class="a">${esc(initials(u.name))}</span></span><div class="nm"><b>${esc(u.name)}</b><small>${esc(u.user)} · ${ROLES[u.role]||u.role}${u.fullCalendar?' · 📅 todas las fechas':''}</small></div><button class="mini" data-u="${u.id}">Editar</button></div>`).join('')
     : `<div class="empty"><b>Aún no hay nadie</b>Agrega a tus bartenders para asignarlos a eventos.</div>`;
   $('#tl').querySelectorAll('[data-u]').forEach(b => b.onclick = () => editUser(S.team.find(u=>u.id===b.dataset.u)));
 }
@@ -705,12 +740,13 @@ function editUser(u){
     <div class="fld"><label>Usuario para entrar</label><input class="in" id="uU" value="${esc(u.user)}" autocapitalize="none" placeholder="Se arma con el nombre si lo dejas vacío"></div>
     <div class="fld"><label>${isNew?'PIN (4 a 8 números)':'Nuevo PIN (déjalo vacío para no cambiarlo)'}</label><input class="in" id="uP" inputmode="numeric" pattern="[0-9]*" maxlength="8"></div>
     <div class="fld"><label>Rol</label><select class="in" id="uR"><option value="staff" ${u.role==='staff'?'selected':''}>Bartender</option><option value="lead" ${u.role==='lead'?'selected':''}>Encargado</option></select></div>
+    <div class="fld"><label style="text-transform:none;letter-spacing:0;font-size:14px;color:var(--bone);display:flex;gap:10px;align-items:flex-start;font-weight:600"><input type="checkbox" id="uC" ${u.fullCalendar?'checked':''} style="width:20px;height:20px;margin-top:1px">Puede ver todas las fechas<span style="display:block;font-weight:400;color:var(--dim);font-size:12.5px;margin-top:3px"></span></label><div class="hint" style="margin:6px 0 0 30px">Sin esto, solo ve los eventos de hoy a 7 días.</div></div>
     <div class="err" id="uErr"></div>
     <div class="row-btns"><button class="btn" id="uS">Guardar</button>${isNew?'':'<button class="btn danger" id="uD">Dar de baja</button>'}</div>`,
   el => {
     el.querySelector('#uS').onclick = async () => {
       try{
-        await api('staff-users',{body:{action:'save', id:u.id, name:el.querySelector('#uN').value, user:el.querySelector('#uU').value, pin:el.querySelector('#uP').value, role:el.querySelector('#uR').value}});
+        await api('staff-users',{body:{action:'save', id:u.id, name:el.querySelector('#uN').value, user:el.querySelector('#uU').value, pin:el.querySelector('#uP').value, role:el.querySelector('#uR').value, fullCalendar:el.querySelector('#uC').checked}});
         closeSheet(); toast('Guardado'); renderTeam();
       }catch(e){ el.querySelector('#uErr').textContent = e.message; }
     };
@@ -781,6 +817,73 @@ function ruleHTML(r, i, vars, m){
     <div class="grid" style="grid-template-columns:1fr 3fr">${num('min','Mín')}<div style="display:flex;align-items:flex-end;padding-bottom:8px"><label style="font-size:12px;text-transform:none;letter-spacing:0;color:var(--dim);display:flex;align-items:center;gap:6px;margin:0"><input type="checkbox" data-f="consumable" ${r.consumable?'checked':''}>Consumible (no regresa)</label></div></div>
     <div class="foot"><span>Vista previa</span><span><b class="res">${itemQty(r, vars, m)}</b> ${esc(r.unit)}</span></div>
   </div>`;
+}
+
+// ---------- avisos (push) ----------
+const isIOS = /iphone|ipad|ipod/i.test(navigator.userAgent);
+const standalone = (window.matchMedia && matchMedia('(display-mode: standalone)').matches) || navigator.standalone === true;
+const pushSupported = () => 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window;
+S.pushOn = false;
+async function initPush(){
+  if(!('serviceWorker' in navigator)) return;
+  try{
+    S.swReg = await navigator.serviceWorker.register('/staff/sw.js', { scope: '/staff/' });
+    if(pushSupported()){ const sub = await S.swReg.pushManager.getSubscription(); S.pushOn = !!sub && Notification.permission==='granted'; }
+  }catch(e){ S.swReg = null; }
+}
+function b64ToBytes(s){ const pad='='.repeat((4-s.length%4)%4); const raw=atob((s+pad).replace(/-/g,'+').replace(/_/g,'/')); return Uint8Array.from(raw, c=>c.charCodeAt(0)); }
+function pushStatus(){
+  if(isIOS && !standalone) return 'install';
+  if(!pushSupported() || !S.swReg) return 'unsupported';
+  if(Notification.permission==='denied') return 'denied';
+  return S.pushOn ? 'on' : 'off';
+}
+async function enablePush(){
+  const perm = await Notification.requestPermission();
+  if(perm!=='granted') throw new Error('No diste permiso para avisos');
+  const { publicKey } = await api('staff-push');
+  let sub = await S.swReg.pushManager.getSubscription();
+  if(sub){ try{ await sub.unsubscribe(); }catch(e){} }
+  sub = await S.swReg.pushManager.subscribe({ userVisibleOnly:true, applicationServerKey: b64ToBytes(publicKey) });
+  await api('staff-push',{body:{action:'subscribe', subscription: sub.toJSON()}});
+  S.pushOn = true;
+}
+async function disablePush(){
+  const sub = S.swReg && await S.swReg.pushManager.getSubscription();
+  if(sub){ try{ await api('staff-push',{body:{action:'unsubscribe', endpoint: sub.endpoint}}); }catch(e){} try{ await sub.unsubscribe(); }catch(e){} }
+  S.pushOn = false;
+}
+function pushBanner(){
+  const st = pushStatus();
+  if(st==='on' || st==='unsupported' || LS.get('alc_push_hide')==='1') return '';
+  const msg = st==='install' ? 'Para recibir avisos de tus eventos, agrega la app a tu pantalla de inicio y ábrela desde ahí.'
+    : st==='denied' ? 'Los avisos están bloqueados en este teléfono. Actívalos en Ajustes → Notificaciones.'
+    : 'Activa los avisos para enterarte de tus eventos de la semana.';
+  return `<div class="svcbox" style="display:flex;gap:12px;align-items:center;margin-bottom:14px"><div style="font-size:22px">🔔</div><div style="flex:1;font-size:13.5px;line-height:1.4">${msg}</div>${st==='off'?'<button class="mini" id="pbOn">Activar</button>':''}<button class="x" id="pbX" style="font-size:20px">×</button></div>`;
+}
+function bindPushBanner(){
+  const on = $('#pbOn'); if(on) on.onclick = async () => { try{ await enablePush(); toast('Avisos activados'); renderList(); }catch(e){ toast(e.message); } };
+  const x = $('#pbX'); if(x) x.onclick = () => { LS.set('alc_push_hide','1'); x.closest('.svcbox').remove(); };
+}
+function pushSheet(){
+  const st = pushStatus();
+  const txt = {
+    on: '✅ Los avisos están <b>activados</b> en este teléfono.',
+    off: 'Los avisos están <b>apagados</b> en este teléfono.',
+    install: 'En iPhone, primero agrega la app a tu pantalla de inicio (<b>Compartir → Agregar a inicio</b>) y ábrela desde ese ícono. Ahí podrás activar los avisos.',
+    denied: 'Los avisos están bloqueados. Ve a <b>Ajustes → Notificaciones → Alcopops</b> y permítelos.',
+    unsupported: 'Este navegador no permite avisos. En iPhone usa la app desde la pantalla de inicio; en Android, Chrome.'
+  }[st];
+  const who = isAdmin() ? 'Te avisamos si una carga o un regreso quedan incompletos.' : 'Te llega tu semana los lunes a las 9 am, un recordatorio el día antes de cada evento a las 6 pm, y un aviso cuando te asignan a un evento.';
+  sheet('Avisos', `<div class="hint" style="font-size:14px;color:var(--bone)">${txt}</div><div class="hint">${who}</div>
+    <div class="row-btns">
+      ${st==='off'?'<button class="btn" id="pOn">Activar avisos</button>':''}
+      ${st==='on'?'<button class="btn" id="pTest">Mandarme un aviso de prueba</button><button class="btn ghost" id="pOff">Desactivar en este teléfono</button>':''}
+    </div><div class="err" id="pErr"></div>`, el => {
+    const on = el.querySelector('#pOn'); if(on) on.onclick = async () => { on.disabled=true; try{ await enablePush(); closeSheet(); toast('Avisos activados'); pushSheet(); }catch(e){ el.querySelector('#pErr').textContent=e.message; on.disabled=false; } };
+    const t = el.querySelector('#pTest'); if(t) t.onclick = async () => { t.disabled=true; try{ await api('staff-push',{body:{action:'test'}}); toast('Enviado, revisa tus notificaciones'); }catch(e){ el.querySelector('#pErr').textContent=e.message; } t.disabled=false; };
+    const off = el.querySelector('#pOff'); if(off) off.onclick = async () => { await disablePush(); closeSheet(); toast('Avisos desactivados'); };
+  });
 }
 
 // ---------- hoja inferior ----------

@@ -44,7 +44,7 @@ export const newId = (p = "") => p + randomBytes(5).toString("hex");
 export const normUser = (s) =>
   String(s || "").trim().toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g, "").replace(/\s+/g, ".");
 
-export const publicUser = (u) => ({ id: u.id, name: u.name, user: u.user, role: u.role || "staff" });
+export const publicUser = (u) => ({ id: u.id, name: u.name, user: u.user, role: u.role || "staff", fullCalendar: !!u.fullCalendar });
 
 // ---------- Sesión ----------
 // Devuelve { me } o { error: Response }.
@@ -328,3 +328,16 @@ export async function mutateJSON(store, key, fallback, fn) {
   await store.setJSON(key, cur);
   return cur;
 }
+
+// Ventana visible para bartenders: de "hoy" a 6 días después.
+// "Hoy" cambia a las 12 del día siguiente (hora de Juárez), para que un evento
+// que termina en la madrugada siga visible mientras se hace el regreso.
+export function staffWindow() {
+  const shifted = new Date(Date.now() - 12 * 3600 * 1000);
+  const today = new Intl.DateTimeFormat("en-CA", { timeZone: "America/Ciudad_Juarez", year: "numeric", month: "2-digit", day: "2-digit" }).format(shifted);
+  const end = new Date(today + "T12:00:00Z");
+  end.setUTCDate(end.getUTCDate() + 6);
+  return { from: today, to: end.toISOString().slice(0, 10) };
+}
+// Todos ven solo su semana, salvo el admin y quien tenga "acceso a todas las fechas".
+export const isLimited = (me) => me && me.role !== "admin" && !me.fullCalendar;
