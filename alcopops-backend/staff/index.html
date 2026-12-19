@@ -250,7 +250,13 @@ function relDay(iso){
   return new Date(iso+'T12:00:00').toLocaleDateString('es-MX',{weekday:'long'});
 }
 const initials = n => String(n||'?').split(/\s+/).filter(Boolean).slice(0,2).map(w=>w[0]).join('').toUpperCase();
-const hhmm = iso => { try{ return new Date(iso).toLocaleTimeString('es-MX',{hour:'2-digit',minute:'2-digit'}); }catch(e){ return ''; } };
+// Horas en formato de 12 h: "9:00 pm"
+function to12(hhmm){
+  const m = /^(\d{1,2}):(\d{2})/.exec(hhmm||''); if(!m) return hhmm||'';
+  let h = +m[1] % 24; const ap = h>=12 ? 'pm' : 'am'; h = h%12 || 12;
+  return h+':'+m[2]+' '+ap;
+}
+const hhmm = iso => { try{ const d = new Date(iso); return to12(d.getHours()+':'+String(d.getMinutes()).padStart(2,'0')); }catch(e){ return ''; } };
 const canEdit = () => S.me && (S.me.role==='admin' || S.me.role==='lead');
 const isAdmin = () => S.me && S.me.role==='admin';
 let toastT;
@@ -423,7 +429,7 @@ function cardHTML(e){
     : (e.services||[]).map(s => `<span class="tag">${esc(SERVICE[s.type]||s.type)}${s.type.startsWith('openBar')? ' · '+s.hours+' h' : ''}</span>`).join('');
   return `<div class="ev" data-id="${esc(e.id)}">
     <div class="row1">
-      <div class="time"><small>${e.arrival?'LLEGADA':(e.start?'INICIO':'HORA')}</small>${t?esc(t):'—'}</div>
+      <div class="time"><small>${e.arrival?'LLEGADA':(e.start?'INICIO':'HORA')}</small>${t?esc(to12(t).replace(/ (am|pm)$/,'')):'—'}${t?`<small style="margin:2px 0 0">${to12(t).slice(-2).toUpperCase()}</small>`:''}</div>
       <div style="flex:1;min-width:0"><h3>${esc(e.title)}</h3><div class="place">${esc(e.place||e.address||'Lugar por definir')}${e.guests? ' · '+e.guests+' invitados':''}${e.schedule? '<br>'+esc(e.schedule):''}</div></div>
     </div>
     <div class="tags">${tags || '<span class="tag warn">Sin servicios</span>'}${e.needsReview && canEdit()? '<span class="tag warn">Revisar servicios</span>':''}${e.source==='manual'?'<span class="tag">Manual</span>':''}${e.hoursAssumed && canEdit()?'<span class="tag warn">¿Horas? (5 por defecto)</span>':''}${(e.assigned||[]).includes(S.me.id) && !ackOf(e,S.me.id)?'<span class="tag warn">Confirma tu asistencia</span>':''}${ackOf(e,S.me.id)==='ok'?'<span class="tag ok">✓ Confirmaste</span>':''}${e.source==='notion' && !(e.services||[]).length?'<span class="tag">Sin checklist automático</span>':''}</div>
@@ -461,7 +467,7 @@ function drawDetail(){
     ${e.needsReview && canEdit() ? `<div class="hint" style="margin:12px 0 0;color:var(--warn)">${e.source==='notion'?'Falta la cantidad de invitados en Notion.':'La cotización tenía varias opciones. Confirma servicios y horas en “Editar evento”.'}</div>`:''}
     ${e.hoursAssumed && canEdit() ? `<div class="hint" style="margin:12px 0 0;color:var(--warn)">El servicio dice solo “Open Bar”: se calculó con 5 horas. Si son otras, ajústalo en “Editar evento”.</div>`:''}
     <div class="info">
-      ${(e.arrival||e.start||e.schedule)? `<div class="r"><div class="k">Horario</div><div class="v">${e.arrival?'Llegada <b>'+esc(e.arrival)+'</b>':''}${e.arrival&&e.start?' · ':''}${e.start?'Servicio <b>'+esc(e.start)+'</b>':''}${e.schedule?((e.arrival||e.start)?'<br>':'')+'Evento: '+esc(e.schedule):''}</div></div>`:''}
+      ${(e.arrival||e.start||e.schedule)? `<div class="r"><div class="k">Horario</div><div class="v">${e.arrival?'Llegada <b>'+esc(to12(e.arrival))+'</b>':''}${e.arrival&&e.start?' · ':''}${e.start?'Servicio <b>'+esc(to12(e.start))+'</b>':''}${e.schedule?((e.arrival||e.start)?'<br>':'')+'Evento: '+esc(e.schedule):''}</div></div>`:''}
       <div class="r"><div class="k">Lugar</div><div class="v">${esc([e.place, e.address].filter(Boolean).join('\n') || 'Por definir')}</div>${loc?`<a class="mini" target="_blank" rel="noopener" href="https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(loc+', Ciudad Juárez')}">Maps</a>`:''}</div>
       ${(e.contactName||e.contactPhone)? `<div class="r"><div class="k">Contacto</div><div class="v">${esc(e.contactName)}${e.contactPhone?'<br><span style="color:var(--dim)">'+esc(e.contactPhone)+'</span>':''}</div>${e.contactPhone?`<a class="mini" href="tel:${telLink(e.contactPhone)}">Llamar</a><a class="mini" target="_blank" rel="noopener" href="${waLink(e.contactPhone)}">WA</a>`:''}</div>`:''}
       <div class="r"><div class="k">Servicios</div><div class="v">${svcRows}</div></div>
