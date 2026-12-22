@@ -1,5 +1,5 @@
 import { json, getCaller, canEditEvents, isLimited, staffWindow, staffStore, loadEvent } from "../lib/staff.js";
-import { readDoc, mutateDoc, emptyDoc, cleanConfig, cleanItems, isUid, newToken, tokKey, NEXT, BACK, total, flavorKey } from "../lib/comandas.js";
+import { readDoc, mutateDoc, emptyDoc, cleanConfig, cleanItems, isUid, newToken, tokKey, NEXT, BACK, isDone, total, flavorKey } from "../lib/comandas.js";
 
 // Lo que usa el equipo (usuario + PIN, o la clave de admin).
 // GET  ?id=evento[&v=versión]  → barra: pendientes, agotados, contador
@@ -16,12 +16,12 @@ const inWindow = (me, date) => {
 const strip = ({ c, ...o }) => o;
 
 function view(doc, me) {
-  const live = doc.orders.filter((o) => o.st !== "Cancelada"), done = live.filter((o) => o.st === "Entregada");
+  const live = doc.orders.filter((o) => o.st !== "Cancelada"), done = live.filter(isDone);
   return {
     v: doc.v, now: Date.now(), open: doc.open, title: doc.title, goal: doc.goal, late: doc.late, menu: doc.menu, out: doc.out,
     served: total(done), way: total(live) - total(done),
-    orders: live.filter((o) => o.st !== "Entregada").map(strip),
-    last: [...done].sort((a, b) => b.e - a.e).slice(0, 3).map(strip),
+    orders: live.filter((o) => !isDone(o)).map(strip),
+    last: [...done].sort((a, b) => (b.e || b.r || b.t) - (a.e || a.r || a.t)).slice(0, 3).map(strip),
     watch: doc.watch[me.id] ?? doc.assigned.includes(me.id),
     manage: canEditEvents(me)
   };
@@ -81,9 +81,8 @@ export default async (req) => {
             return { abort: json(409, { error: o.st === "Cancelada" ? "El mesero la canceló" : "Alguien más ya la movió", ...view(doc, me) }) };
           const fwd = NEXT[b.from] === b.to;
           o.st = b.to; o.by = me.name;
-          if (fwd && b.to === "Lista") o.r = Date.now();
-          if (fwd && b.to === "Entregada") o.e = Date.now();
-          if (!fwd) { if (b.to === "Lista") delete o.e; else delete o.r; }
+          if (fwd && b.to === "Lista") o.r = o.e = Date.now();
+          if (!fwd) { delete o.e; delete o.r; }
           return;
         }
         case "out": {
@@ -100,7 +99,7 @@ export default async (req) => {
           const chk = cleanItems(doc, b.items);
           if (chk.error) return { abort: json(409, { error: chk.error, ...view(doc, me) }) };
           const t = Date.now();
-          doc.orders.push({ uid: b.uid, c: "", id: doc.n++, bar: true, who: me.name, by: me.name, place: "Barra", st: b.done ? "Entregada" : "Nueva", t, ...(b.done ? { e: t } : {}), items: chk.items });
+          doc.orders.push({ uid: b.uid, c: "", id: doc.n++, bar: true, who: me.name, by: me.name, place: "Barra", st: b.done ? "Lista" : "Nueva", t, ...(b.done ? { e: t } : {}), items: chk.items });
           return;
         }
         case "void": {

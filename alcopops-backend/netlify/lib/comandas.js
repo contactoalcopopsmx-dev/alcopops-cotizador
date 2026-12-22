@@ -10,8 +10,10 @@ export const newToken = () => randomBytes(12).toString("hex");
 export const isToken = (t) => /^[a-f0-9]{24}$/.test(String(t || ""));
 export const isUid = (t) => /^[a-z0-9]{12,40}$/.test(String(t || ""));
 
-export const NEXT = { Nueva: "Preparando", Preparando: "Lista", Lista: "Entregada" };
-export const BACK = { Preparando: "Nueva", Lista: "Preparando", Entregada: "Lista" };
+// "Lista" es el último paso y cuenta como servida. "Entregada" solo queda en comandas de versiones anteriores.
+export const NEXT = { Nueva: "Preparando", Preparando: "Lista" };
+export const BACK = { Preparando: "Nueva", Lista: "Preparando", Entregada: "Preparando" };
+export const isDone = (o) => o.st === "Lista" || o.st === "Entregada";
 
 const str = (s, n) => String(s ?? "").replace(/\s+/g, " ").trim().slice(0, n);
 const int = (x, a, b, d) => { const n = Math.floor(Number(x)); return Number.isFinite(n) ? Math.max(a, Math.min(b, n)) : d; };

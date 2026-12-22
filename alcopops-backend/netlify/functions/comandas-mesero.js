@@ -13,10 +13,11 @@ const BAD = { error: "Este QR ya no sirve. Pide el nuevo en la barra.", closed: 
 // El QR también caduca solo al mediodía del día siguiente al evento.
 const shut = (doc) => !doc.open || (doc.date && doc.date < staffWindow().from);
 
+// call = recién lista: al mesero le sale el aviso de recogerla durante 5 minutos.
 const view = (doc, c) => ({
   title: doc.title, tray: doc.tray, waiters: doc.waiters, epoch: doc.epoch,
   menu: doc.menu.map((m) => ({ d: m.d, f: m.f.filter((f) => !doc.out.includes(flavorKey(m.d, f))) })),
-  orders: doc.orders.filter((o) => o.c === c).map(({ uid, id, who, place, st, t, items }) => ({ uid, id, who, place, st, t, items }))
+  orders: doc.orders.filter((o) => o.c === c).map(({ uid, id, who, place, st, t, r, items }) => ({ uid, id, who, place, st: st === "Entregada" ? "Lista" : st, t, items, ...(st === "Lista" && Date.now() - r < 300000 ? { call: r } : {}) }))
 });
 
 async function notifyBar(id, doc, order) {

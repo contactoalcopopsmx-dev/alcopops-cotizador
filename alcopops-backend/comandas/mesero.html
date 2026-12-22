@@ -8,7 +8,7 @@
 <title>Comandas · Alcopops</title>
 <link rel="icon" href="/staff/icon.png">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bebas+Neue&family=Montserrat:ital,wght@0,400;0,500;0,600;1,400&family=Sora:wght@600;700&display=swap">
-<link rel="stylesheet" href="/comandas/estilo.css?v=2">
+<link rel="stylesheet" href="/comandas/estilo.css?v=5">
 </head>
 <body>
 <header><div><img src="/comandas/pina.png" alt="Alcopops"><span class="net" id="net" role="status">Conectando</span></div></header>
@@ -44,7 +44,7 @@ const get=(k,d)=>{try{return JSON.parse(localStorage.getItem(k))??d}catch(e){ret
 const uid=()=>[...crypto.getRandomValues(new Uint8Array(12))].map(b=>b.toString(16).padStart(2,'0')).join('');
 let C=get('alc_cmd_cel','');if(!C){C=uid();put('alc_cmd_cel',C)}
 // P se queda en el celular: nombre, comandas por mandar (queue) y ya mandadas (sent)
-const KEY='alc_cmd_'+T,P=Object.assign({name:'',queue:[],sent:{},data:null,cart:[]},get(KEY,{}));
+const KEY='alc_cmd_'+T,P=Object.assign({name:'',queue:[],sent:{},data:null,cart:[],got:[]},get(KEY,{}));
 let D=P.data,alc=1,see=false,last='',msgT,online=true,busy=false,again=false,timer,selKey='',ac=null,ready=null;
 const keep=()=>{P.data=D;put(KEY,P)};
 const nm=i=>[i.d,i.f].filter(Boolean).join(', '),label=i=>nm(i)+(i.a?'':' (sin alcohol)');
@@ -63,7 +63,7 @@ async function call(body){
 function take(d){
   if(!d||!d.menu)return;
   const {error,out,reject,...x}=d;D=x;
-  const now=D.orders.filter(o=>o.st==='Lista').map(o=>o.uid);
+  const now=D.orders.filter(o=>o.call).map(o=>o.uid+o.call);
   if(ready&&now.some(u=>!ready.includes(u))){beep();try{navigator.vibrate&&navigator.vibrate([250,100,250])}catch(e){}}
   ready=now;
   if(D.waiters.length&&!D.waiters.includes(P.name))P.name='';
@@ -102,13 +102,13 @@ async function sync(){
   busy=false;
   if(stop)timer=setTimeout(sync,30000);
   else{if(D){$('gate').hidden=true;$('app').hidden=false;draw()}else if(!online)gate('Sin señal','No pudimos cargar el menú. Lo intentamos otra vez en unos segundos.');
-    if(!document.hidden)timer=setTimeout(sync,!online?5000:D.orders.some(o=>['Nueva','Preparando','Lista'].includes(o.st))?6000:15000)}
+    if(!document.hidden)timer=setTimeout(sync,!online?5000:D.orders.some(o=>['Nueva','Preparando'].includes(o.st))?6000:15000)}
 }
 async function cancelRemote(u){const r=await call({action:'cancel',uid:u});take(r.d);return r}
 
 const tray=()=>{const l=D.menu.filter(m=>m.f.length),o=[];for(let i=0;l.length&&i<D.tray;i++)add(o,{d:l[i%l.length].d,f:l[i%l.length].f[0],a:alc},1);return o};
 const mineAll=()=>[...P.queue.filter(q=>!q.cancel).map(q=>({...q,st:'Cola',t:q.at})),...D.orders.filter(o=>!P.queue.some(q=>q.uid===o.uid))].sort((a,b)=>b.t-a.t);
-const ST={Cola:'Por mandar',Nueva:'Enviada',Preparando:'Preparando',Lista:'Lista',Entregada:'Entregada',Cancelada:'Cancelada'};
+const ST={Cola:'Por mandar',Nueva:'Enviada',Preparando:'Preparando',Lista:'Lista',Cancelada:'Cancelada'};
 function draw(){
   const wait=P.queue.length;
   $('net').textContent=online?(wait?'Mandando…':'Conectado'):wait?`Sin señal, ${wait} por mandar`:'Sin señal';$('net').className='net'+(online?'':' off');
@@ -127,7 +127,7 @@ function draw(){
   $('lines').hidden=!see;$('cart').hidden=!n&&!$('msg').textContent;$('see').parentNode.hidden=!n;$('undo').hidden=!(u&&$('msg').textContent);
   $('lines').innerHTML=P.cart.map((i,k)=>`<div class="line"><span>${esc(nm(i))}${i.a?'':' <span class="na">sin alcohol</span>'}</span><button data-q="${k},-1" aria-label="Quitar una">−</button><b>${i.q}</b><button data-q="${k},1" aria-label="Agregar una">+</button></div>`).join('');
   $('see').textContent=see?'Ocultar':'Revisar';$('send').textContent=`Mandar ${beb(n)}`;
-  $('pick').innerHTML=mine.filter(o=>o.st==='Lista').map(o=>`<div class="pick">Comanda #${o.id} lista${o.place?' para '+esc(o.place):''}. Pasa por ella a la barra.</div>`).join('');
+  $('pick').innerHTML=mine.filter(o=>o.call&&!P.got.includes(o.uid+o.call)).map(o=>`<div class="pick">Comanda #${o.id} lista${o.place?' para '+esc(o.place):''}. Pasa por ella a la barra.<button class="act" data-got="${o.uid+o.call}">Ya voy</button></div>`).join('');
   $('mine').innerHTML=mine.map(o=>`<div class="mine"><div class="row"><h3>${o.id?'#'+o.id:'Sin mandar'} ${esc(o.place)}</h3><span class="st ${o.st}">${ST[o.st]}</span></div><small>${o.items.map(i=>i.q+' '+esc(label(i))).join('; ')}</small>${o.st==='Nueva'||o.st==='Cola'?`<div><button class="act" data-cancel="${o.uid}" style="margin-top:12px">Cancelar comanda</button></div>`:''}</div>`).join('')||'<small>Aquí verás cuándo está lista cada una.</small>';
 }
 const say=t=>{$('msg').textContent=t;draw();clearTimeout(msgT);msgT=setTimeout(()=>{$('msg').textContent='';last='';draw()},8000)};
@@ -145,7 +145,8 @@ async function cancel(u){
 document.addEventListener('click',e=>{
   try{ac=ac||new(window.AudioContext||window.webkitAudioContext)();if(ac.state==='suspended')ac.resume()}catch(x){}
   const b=e.target.closest('button');if(!b||!D)return;const d=b.dataset;
-  if(d.alc){alc=+d.alc;draw()}
+  if(d.got){P.got=[...P.got,d.got].slice(-50);keep();draw()}
+  else if(d.alc){alc=+d.alc;draw()}
   else if(d.add){const[x,y]=d.add.split(','),m=D.menu[x];add(P.cart,{d:m.d,f:m.f[y],a:alc},1);keep();draw()}
   else if(d.q){const[k,q]=d.q.split(',').map(Number);P.cart[k].q+=q;if(P.cart[k].q<1)P.cart.splice(k,1);keep();draw()}
   else if(d.tray){if(who())send(tray())}
