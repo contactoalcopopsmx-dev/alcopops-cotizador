@@ -1,0 +1,165 @@
+<!DOCTYPE html>
+<html lang="es-MX">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex">
+<meta name="theme-color" content="#10100e">
+<title>Comandas · Alcopops</title>
+<link rel="icon" href="/staff/icon.png">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bebas+Neue&family=Montserrat:ital,wght@0,400;0,500;0,600;1,400&family=Sora:wght@600;700&display=swap">
+<link rel="stylesheet" href="/comandas/estilo.css?v=1">
+</head>
+<body>
+<header><div><img src="/comandas/pina.png" alt="Alcopops"><span class="net" id="net" role="status">Conectando</span></div></header>
+<div class="gate" id="gate" hidden><h2 class="big" id="gateT"></h2><p id="gateP"></p></div>
+<main id="app" hidden>
+<section id="mesero" class="on">
+  <div class="hero"><img class="mark" src="/comandas/logo.png" alt="Alcopops"><p class="soc">THE COCKTAIL SOCIETY</p>
+  <h2 class="big">¿Qué les<br><em>servimos?</em></h2><p style="margin-top:14px;color:var(--dim)" id="ev"></p></div>
+  <div id="pick"></div>
+  <div class="who">
+    <label id="selBox">Tu nombre<select id="nameSel"></select></label>
+    <label id="inBox" hidden>Tu nombre<input id="nameIn" maxlength="30" autocomplete="given-name"></label>
+    <label>Mesa (opcional)<input id="place" maxlength="30"></label>
+  </div>
+  <div class="seg"><button class="act" id="alc1" data-alc="1">Con alcohol</button><button class="act" id="alc0" data-alc="0">Sin alcohol</button></div>
+  <div class="quick" id="quick"></div>
+  <div id="drinks"></div>
+  <div class="cart" id="cart">
+    <p id="msg" role="status"></p>
+    <button class="act" id="undo" style="width:100%">Cancelar esa comanda</button>
+    <div id="lines"></div>
+    <div class="bar"><button class="act" id="see"></button><button class="act go" id="send"></button></div>
+  </div>
+  <h3 style="font-size:40px;margin:48px 0 10px">Tus comandas</h3>
+  <div id="mine"></div>
+</section>
+</main>
+<script>
+{
+const $=i=>document.getElementById(i),T=(location.pathname.match(/\/m\/([a-f0-9]{24})/)||[])[1]||'';
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
+const get=(k,d)=>{try{return JSON.parse(localStorage.getItem(k))??d}catch(e){return d}},put=(k,v)=>{try{localStorage.setItem(k,JSON.stringify(v))}catch(e){}};
+const uid=()=>[...crypto.getRandomValues(new Uint8Array(12))].map(b=>b.toString(16).padStart(2,'0')).join('');
+let C=get('alc_cmd_cel','');if(!C){C=uid();put('alc_cmd_cel',C)}
+// P se queda en el celular: nombre, comandas por mandar (queue) y ya mandadas (sent)
+const KEY='alc_cmd_'+T,P=Object.assign({name:'',queue:[],sent:{},data:null,cart:[]},get(KEY,{}));
+let D=P.data,alc=1,see=false,last='',msgT,online=true,busy=false,again=false,timer,selKey='',ac=null,ready=null;
+const keep=()=>{P.data=D;put(KEY,P)};
+const nm=i=>[i.d,i.f].filter(Boolean).join(', '),label=i=>nm(i)+(i.a?'':' (sin alcohol)');
+const count=a=>a.reduce((s,i)=>s+i.q,0),beb=n=>n+(n===1?' bebida':' bebidas');
+const add=(l,x,q)=>{const e=l.find(i=>i.d===x.d&&i.f===x.f&&i.a===x.a);if(e)e.q+=q;else l.push({d:x.d,f:x.f,a:x.a,q})};
+const avail=i=>D&&D.menu.some(m=>m.d===i.d&&m.f.includes(i.f));
+function beep(){if(!ac)return;[0,.2].forEach(d=>{const o=ac.createOscillator(),g=ac.createGain(),t=ac.currentTime+d;o.frequency.value=988;g.gain.setValueAtTime(.3,t);g.gain.exponentialRampToValueAtTime(.001,t+.18);o.connect(g).connect(ac.destination);o.start(t);o.stop(t+.19)})}
+
+function gate(t,p){$('app').hidden=true;$('gate').hidden=false;$('gateT').textContent=t;$('gateP').textContent=p}
+async function call(body){
+  const ct=new AbortController(),k=setTimeout(()=>ct.abort(),12000);
+  try{const r=await fetch('/api/comandas-mesero'+(body?'':`?t=${T}&c=${C}`),{method:body?'POST':'GET',cache:'no-store',signal:ct.signal,headers:{'Content-Type':'application/json'},body:body?JSON.stringify({t:T,c:C,...body}):undefined});
+    const d=await r.json();return{s:r.status,d}}
+  finally{clearTimeout(k)}
+}
+function take(d){
+  if(!d||!d.menu)return;
+  const {error,out,reject,...x}=d;D=x;
+  const now=D.orders.filter(o=>o.st==='Lista').map(o=>o.uid);
+  if(ready&&now.some(u=>!ready.includes(u))){beep();try{navigator.vibrate&&navigator.vibrate([250,100,250])}catch(e){}}
+  ready=now;
+  if(D.waiters.length&&!D.waiters.includes(P.name))P.name='';
+  const n=P.cart.length;P.cart=P.cart.filter(avail);if(P.cart.length<n)say('Quité de tu comanda lo que se agotó.');
+}
+const closed=r=>{if(r.d&&r.d.closed){online=true;gate(r.s===410?'Evento cerrado':'QR vencido',r.d.error);return true}return false};
+async function sync(){
+  if(busy){again=true;return}
+  busy=true;let stop=false;clearTimeout(timer);
+  try{
+    do{
+      again=false;
+      while(P.queue.length){
+        const q=P.queue[0],r=await call({action:'send',uid:q.uid,who:q.who,place:q.place,items:q.items,ago:Date.now()-q.at});
+        if(closed(r)){stop=true;break}
+        if(r.s>=500||r.s===429)throw new Error(r.d.error);
+        P.queue.shift();
+        if(r.s===200){P.sent[q.uid]={...q,epoch:r.d.epoch};take(r.d);if(q.cancel)await cancelRemote(q.uid);else if(q.uid===last)say(`Comanda #${D.orders.find(o=>o.uid===last)?.id} enviada: ${beb(count(q.items))}.`)}
+        else if(!q.cancel){ // no la aceptó: regresa a la comanda para corregirla
+          take(r.d);q.items.forEach(i=>{if(avail(i))add(P.cart,i,i.q)});if(!$('place').value)$('place').value=q.place;last='';see=true;say(r.d.error+'. Revisa y vuelve a mandarla.')}
+        keep();
+      }
+      if(stop)break;
+      const r=await call();
+      if(closed(r)){stop=true;break}
+      if(r.s!==200)throw new Error(r.d.error);
+      take(r.d);
+      // Red de seguridad: si algo que ya mandé no está en el servidor, se vuelve a mandar.
+      for(const [u,o] of Object.entries(P.sent)){
+        if(o.epoch!==D.epoch||Date.now()-o.at>6*3600e3)delete P.sent[u];
+        else if(!D.orders.some(x=>x.uid===u)){delete P.sent[u];P.queue.push(o);again=true}
+      }
+      online=true;keep();
+    }while(again)
+  }catch(e){online=false;if(last&&P.queue.some(q=>q.uid===last))say(`Sin señal. Guardé tu comanda y se manda sola al volver.`)}
+  busy=false;
+  if(stop)timer=setTimeout(sync,30000);
+  else{if(D){$('gate').hidden=true;$('app').hidden=false;draw()}else if(!online)gate('Sin señal','No pudimos cargar el menú. Lo intentamos otra vez en unos segundos.');
+    if(!document.hidden)timer=setTimeout(sync,!online?5000:D.orders.some(o=>['Nueva','Preparando','Lista'].includes(o.st))?6000:15000)}
+}
+async function cancelRemote(u){const r=await call({action:'cancel',uid:u});take(r.d);return r}
+
+const tray=()=>{const l=D.menu.filter(m=>m.f.length),o=[];for(let i=0;l.length&&i<D.tray;i++)add(o,{d:l[i%l.length].d,f:l[i%l.length].f[0],a:alc},1);return o};
+const mineAll=()=>[...P.queue.filter(q=>!q.cancel).map(q=>({...q,st:'Cola',t:q.at})),...D.orders.filter(o=>!P.queue.some(q=>q.uid===o.uid))].sort((a,b)=>b.t-a.t);
+const ST={Cola:'Por mandar',Nueva:'Enviada',Preparando:'Preparando',Lista:'Lista',Entregada:'Entregada',Cancelada:'Cancelada'};
+function draw(){
+  const wait=P.queue.length;
+  $('net').textContent=online?(wait?'Mandando…':'Conectado'):wait?`Sin señal, ${wait} por mandar`:'Sin señal';$('net').className='net'+(online?'':' off');
+  $('ev').textContent=D.title;
+  $('selBox').hidden=!D.waiters.length;$('inBox').hidden=!!D.waiters.length;
+  const k=D.waiters.join('|')+P.name;if(k!==selKey){selKey=k;$('nameSel').innerHTML='<option value="">Elige tu nombre</option>'+D.waiters.map(n=>`<option${n===P.name?' selected':''}>${esc(n)}</option>`).join('')}
+  if(document.activeElement!==$('nameIn'))$('nameIn').value=P.name;
+  for(const a of[0,1])$('alc'+a).setAttribute('aria-pressed',alc===a);
+  const mine=mineAll(),t=tray(),rep=mine.find(o=>o.st!=='Cancelada');
+  $('quick').innerHTML=(t.length?`<button data-tray="1"><strong>Charola de ${D.tray} surtida${alc?'':', sin alcohol'}</strong><small>${t.map(i=>i.q+' '+esc(nm(i).replace(', ',' '))).join(', ')}</small></button>`:'')
+    +(rep?`<button data-repeat="${rep.uid}"><strong>Repetir la última</strong><small>${rep.items.map(i=>i.q+' '+esc(label(i))).join(', ')}</small></button>`:'');
+  $('drinks').innerHTML=D.menu.map((m,x)=>`<div class="drink"><h3>${esc(m.d)}</h3>${m.f.length?`<div class="chips">${m.f.map((f,y)=>{
+    const c=P.cart.find(i=>i.d===m.d&&i.f===f&&i.a===alc);
+    return `<button data-add="${x},${y}" class="${c?'has':''}"><span>${esc(f||'Agregar')}</span>${c?`<b>${c.q}</b>`:''}</button>`}).join('')}</div>`:'<p class="dim">Agotada por hoy.</p>'}</div>`).join('');
+  const n=count(P.cart),u=mine.find(o=>o.uid===last&&(o.st==='Nueva'||o.st==='Cola'));if(!n)see=false;
+  $('lines').hidden=!see;$('cart').hidden=!n&&!$('msg').textContent;$('see').parentNode.hidden=!n;$('undo').hidden=!(u&&$('msg').textContent);
+  $('lines').innerHTML=P.cart.map((i,k)=>`<div class="line"><span>${esc(nm(i))}${i.a?'':' <span class="na">sin alcohol</span>'}</span><button data-q="${k},-1" aria-label="Quitar una">−</button><b>${i.q}</b><button data-q="${k},1" aria-label="Agregar una">+</button></div>`).join('');
+  $('see').textContent=see?'Ocultar':'Revisar';$('send').textContent=`Mandar ${beb(n)}`;
+  $('pick').innerHTML=mine.filter(o=>o.st==='Lista').map(o=>`<div class="pick">Comanda #${o.id} lista${o.place?' para '+esc(o.place):''}. Pasa por ella a la barra.</div>`).join('');
+  $('mine').innerHTML=mine.map(o=>`<div class="mine"><div class="row"><h3>${o.id?'#'+o.id:'Sin mandar'} ${esc(o.place)}</h3><span class="st ${o.st}">${ST[o.st]}</span></div><small>${o.items.map(i=>i.q+' '+esc(label(i))).join('; ')}</small>${o.st==='Nueva'||o.st==='Cola'?`<div><button class="act" data-cancel="${o.uid}" style="margin-top:12px">Cancelar comanda</button></div>`:''}</div>`).join('')||'<small>Aquí verás cuándo está lista cada una.</small>';
+}
+const say=t=>{$('msg').textContent=t;draw();clearTimeout(msgT);msgT=setTimeout(()=>{$('msg').textContent='';last='';draw()},8000)};
+function who(){if(P.name.trim())return true;last='';say('Pon tu nombre para que la barra sepa a quién avisar.');const e=D.waiters.length?$('nameSel'):$('nameIn');e.scrollIntoView({block:'center'});e.focus({preventScroll:true});return false}
+function send(items,extra=''){
+  const q={uid:uid(),who:P.name.trim(),place:$('place').value.trim(),items,at:Date.now()};
+  P.queue.push(q);$('place').value='';alc=1;last=q.uid;keep();
+  say((online?`Mandando ${beb(count(items))} a la barra.`:`Sin señal. Guardé ${beb(count(items))} y se mandan solas al volver.`)+extra);sync();
+}
+async function cancel(u){
+  const q=P.queue.find(x=>x.uid===u);last='';
+  if(q){q.cancel=true;if(!(busy&&P.queue[0]===q))P.queue=P.queue.filter(x=>x!==q);keep();say('Comanda cancelada.');return}
+  try{const r=await cancelRemote(u);keep();say(r.s===200?'Comanda cancelada.':r.d.error+'.')}catch(e){say('No hay señal para cancelarla. Avísale a la barra.')}
+}
+document.addEventListener('click',e=>{
+  try{ac=ac||new(window.AudioContext||window.webkitAudioContext)();if(ac.state==='suspended')ac.resume()}catch(x){}
+  const b=e.target.closest('button');if(!b||!D)return;const d=b.dataset;
+  if(d.alc){alc=+d.alc;draw()}
+  else if(d.add){const[x,y]=d.add.split(','),m=D.menu[x];add(P.cart,{d:m.d,f:m.f[y],a:alc},1);keep();draw()}
+  else if(d.q){const[k,q]=d.q.split(',').map(Number);P.cart[k].q+=q;if(P.cart[k].q<1)P.cart.splice(k,1);keep();draw()}
+  else if(d.tray){if(who())send(tray())}
+  else if(d.repeat){if(!who())return;const o=mineAll().find(x=>x.uid===d.repeat),l=o.items.filter(avail).map(i=>({...i}));if(l.length)send(l,l.length<o.items.length?' Quité lo agotado.':'');else say('Lo de esa comanda ya está agotado.')}
+  else if(d.cancel||b.id==='undo')cancel(d.cancel||last);
+  else if(b.id==='see'){see=!see;draw()}
+  else if(b.id==='send'){if(!who())return;const l=P.cart;P.cart=[];send(l)}
+});
+$('nameSel').addEventListener('change',e=>{P.name=e.target.value;keep();draw()});
+$('nameIn').addEventListener('input',e=>{P.name=e.target.value;keep()});
+addEventListener('online',sync);addEventListener('pageshow',sync);
+document.addEventListener('visibilitychange',()=>{if(!document.hidden)sync()});
+if(!T)gate('QR inválido','Escanea otra vez el QR que te dieron en la barra.');else{if(D){$('app').hidden=false;draw()}sync()}
+}
+</script>
+</body>
+</html>

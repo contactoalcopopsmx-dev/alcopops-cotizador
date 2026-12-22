@@ -1,0 +1,217 @@
+<!DOCTYPE html>
+<html lang="es-MX">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex">
+<meta name="theme-color" content="#10100e">
+<title>Barra · Alcopops</title>
+<link rel="icon" href="/staff/icon.png">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bebas+Neue&family=Montserrat:ital,wght@0,400;0,500;0,600;1,400&family=Sora:wght@600;700&display=swap">
+<link rel="stylesheet" href="/comandas/estilo.css?v=1">
+</head>
+<body>
+<header><div>
+  <a class="back" id="back" href="/staff/" aria-label="Volver al evento"><img src="/comandas/pina.png" alt="Alcopops"></a>
+  <nav id="nav" hidden>
+    <button class="act" id="t-barra" data-tab="barra">Barra<b id="badge" hidden></b></button>
+    <button class="act" id="t-menu" data-tab="menu">Menú</button>
+    <button class="act" id="t-cierre" data-tab="cierre">Cierre</button>
+  </nav>
+  <span class="net" id="net" role="status"></span>
+</div></header>
+<div class="gate" id="gate"><h2 class="big" id="gateT">Cargando</h2><p id="gateP"></p><div id="gateB"></div></div>
+<main id="app" hidden>
+<section id="barra">
+  <div class="hero"><div><h2 class="big">En la<br><em>barra</em></h2><p class="dim" id="ev"></p></div><div class="btns"><button class="act" id="snd"></button><button class="act" id="watch"></button></div></div>
+  <p class="warn" id="shut" hidden style="margin:0 0 26px">El evento está cerrado: los meseros ya no pueden mandar comandas.</p>
+  <div id="goal"></div>
+  <details><summary class="act" id="outn"></summary><div id="outs"></div><p class="dim" style="margin:0 0 20px">Toca un sabor para quitarlo del menú de los meseros. Tócalo otra vez para regresarlo.</p></details>
+  <div id="todo"></div><div id="orders"></div><div id="served"></div>
+</section>
+<section id="menu">
+  <div class="hero"><h2 class="big">El menú<br><em>del evento</em></h2><p class="dim" id="mev"></p></div>
+  <div id="qrbox"></div>
+  <form id="form">
+    <div class="set">
+      <label>Bebidas contratadas<input id="goalin" type="number" inputmode="numeric" min="0"></label>
+      <label>Bebidas por charola<input id="trayin" type="number" inputmode="numeric" min="1" max="60"></label>
+      <label>Avisar atraso (min)<input id="latein" type="number" inputmode="numeric" min="1" max="120"></label>
+    </div>
+    <label style="margin-top:26px">Meseros, separados por comas<input id="staffin"></label>
+    <p class="dim">Si hay dos con el mismo nombre, ponles inicial. Si lo dejas vacío, cada mesero escribe el suyo.</p>
+    <p style="margin-top:30px">Elige las bebidas del cliente. Al poner una de tu carta se llenan sus sabores; borra los que no vayas a llevar.</p>
+    <datalist id="carta"></datalist>
+    <div id="edit"></div>
+    <button class="act go" id="saveb" style="width:100%;margin-top:26px">Guardar menú</button>
+  </form>
+  <div id="admin"></div>
+</section>
+<section id="cierre">
+  <div class="hero"><h2 class="big">Así salió<br><em>el evento</em></h2><p class="dim" id="cev"></p></div>
+  <div id="rep"></div>
+  <p style="margin-top:36px"><button class="act go" id="copy" style="width:100%">Copiar reporte</button></p>
+</section>
+</main>
+<div class="toast" id="toast" role="status" hidden></div>
+<script src="/staff/qr.js"></script>
+<script>
+{
+const $=i=>document.getElementById(i),MIN=60000;
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
+const ls=k=>{try{return localStorage.getItem(k)}catch(e){return null}};
+const CARTA={'Margarita':['Tradicional','Frutos Rojos','Maracuyá','Fresa','Coco','Mango-Chamoy','Pepino','Bluerita','Picante','Guayaba'],'Mojito':['Clásico','Mango','Frambuesa','Fresa','Frutos Rojos'],'Gin and Tonic':['Pepino/Romero','Cítricos','Frutos Rojos'],'Daiquiri':['Clásico','Frutos Rojos','Fresa','Mango'],'Mezcalita':['Tradicional','Frutos Rojos','Maracuyá','Tamarindo']};
+for(const d of['Paloma','Tequila Sunrise','Tequi-Sour','Ranch Water','Julia','Piña Ahumada','Oaxaqueño','Oaxaca Old Fashioned','Pichón','Juan Collins','Piña Colada','Fresa Colada','Mango Colado','Cuba Libre','Blue Hawaiian','Painkiller','Appletini','Black Russian','White Russian','Caipiroska','Desarmador','Kamikaze','Long Island Iced Tea','Sex on the Beach','Vodka Tonic','Vodka Lemonade','Cucumber Cooler','Berry Smash','Vodka Cranberry','Cosmopolitan','White Lady','Tom Collins','Bramble','Clover Club','Citrus Sour','Godfather','Highball','John Collins','Old Fashioned','Whiskey Sour','Apple Sour','New York Sour'])CARTA[d]=[];
+$('carta').innerHTML=Object.keys(CARTA).map(d=>`<option value="${esc(d)}">`).join('');
+let ID='',S=null,F=null,tab='barra',off=0,online=true,sound=false,ac=null,lock=null,seen=null,timer,toastT,lateKey='',armed='',run=0;
+const now=()=>Date.now()+off;
+const nm=i=>[i.d,i.f].filter(Boolean).join(', '),label=i=>nm(i)+(i.a?'':' (sin alcohol)'),rich=i=>esc(nm(i))+(i.a?'':' <span class="na">sin alcohol</span>');
+const count=a=>a.reduce((s,i)=>s+i.q,0),total=l=>l.reduce((s,o)=>s+count(o.items),0),beb=n=>n+(n===1?' bebida':' bebidas');
+const mins=t=>{const m=Math.floor((now()-t)/MIN);return m<1?'hace un momento':m<60?`hace ${m} min`:`hace ${Math.floor(m/60)} h ${m%60} min`};
+const hour=t=>{const d=new Date(t);return `${d.getHours()%12||12}:${String(d.getMinutes()).padStart(2,'0')} ${d.getHours()<12?'am':'pm'}`};
+const add=(l,x,q)=>{const e=l.find(i=>i.d===x.d&&i.f===x.f&&i.a===x.a);if(e)e.q+=q;else l.push({d:x.d,f:x.f,a:x.a,q})};
+const NEXT={Nueva:['Preparando','Empezar a preparar'],Preparando:['Lista','Marcar lista'],Lista:['Entregada','Ya la recogieron']},BACK={Preparando:'Nueva',Lista:'Preparando',Entregada:'Lista'};
+const isLate=o=>(o.st==='Nueva'||o.st==='Preparando')&&now()-o.t>=S.late*MIN,lates=()=>S.orders.filter(isLate).map(o=>o.uid).join();
+const toast=t=>{$('toast').textContent=t;$('toast').hidden=false;clearTimeout(toastT);toastT=setTimeout(()=>$('toast').hidden=true,3500)};
+function beep(){if(!sound||!ac)return;[0,.22,.44].forEach((d,k)=>{const o=ac.createOscillator(),g=ac.createGain(),t=ac.currentTime+d;o.type='square';o.frequency.value=k===2?1175:880;g.gain.setValueAtTime(.25,t);g.gain.exponentialRampToValueAtTime(.001,t+.2);o.connect(g).connect(ac.destination);o.start(t);o.stop(t+.21)});try{navigator.vibrate&&navigator.vibrate([200,80,200])}catch(e){}}
+async function awake(){try{if(sound&&!document.hidden&&navigator.wakeLock)lock=await navigator.wakeLock.request('screen')}catch(e){}}
+
+function gate(t,p,btn=''){$('app').hidden=true;$('nav').hidden=true;$('gate').hidden=false;$('gateT').textContent=t;$('gateP').textContent=p;$('gateB').innerHTML=btn}
+const evUrl=()=>'/staff/#event/'+encodeURIComponent(ID);
+async function api(q,body){
+  const h={'Content-Type':'application/json'},adm=ls('alc_staff_admin'),tok=ls('alc_staff_token');
+  if(adm)h['x-admin-key']=adm;else if(tok)h['x-staff-token']=tok;
+  const ct=new AbortController(),k=setTimeout(()=>ct.abort(),15000);
+  try{
+    const r=await fetch('/api/comandas'+(body?'':'?id='+encodeURIComponent(ID)+q),{method:body?'POST':'GET',headers:h,cache:'no-store',signal:ct.signal,body:body?JSON.stringify({id:ID,...body}):undefined});
+    const d=await r.json();
+    if(r.status===401||r.status===429&&!S){const e=new Error(d.error);e.login=true;throw e}
+    if(!r.ok){const e=new Error(d.error||'Error '+r.status);e.status=r.status;e.data=d;throw e}
+    return d;
+  }finally{clearTimeout(k)}
+}
+function take(d){
+  if(!d||d.v===undefined||(S&&d.v<S.v))return;
+  if(d.now)off=d.now-Date.now();
+  S=d;const nu=S.orders.filter(o=>o.st==='Nueva').map(o=>o.uid);
+  if(seen&&nu.some(u=>!seen.has(u)))beep();
+  seen=seen||new Set();nu.forEach(u=>seen.add(u));
+}
+const login=e=>gate('Entra primero',e.message||'Inicia sesión en la app de staff.','<a class="act go" href="/staff/">Iniciar sesión</a>');
+async function poll(){
+  clearTimeout(timer);const mine=++run;let stop=false;
+  try{
+    const d=await api(S?'&v='+S.v:'');if(mine!==run)return;
+    online=true;if(d.same)off=d.now-Date.now();else take(d);
+  }catch(e){
+    if(mine!==run)return;
+    if(e.login){login(e);stop=true}
+    else if(e.data&&e.data.unset){stop=true;if(e.data.manage){tab='menu';await loadFull()}else gate('Falta el menú','El encargado todavía no configura las comandas de este evento.',`<a class="act" href="${evUrl()}">Volver al evento</a>`)}
+    else if(e.status===403){gate('No disponible',e.message,'<a class="act" href="/staff/">Volver a eventos</a>');stop=true}
+    else online=false;
+  }
+  if(S&&!stop)show();else if(!S&&!online)gate('Sin señal','Lo intentamos otra vez en unos segundos.');
+  if(!stop&&!document.hidden)timer=setTimeout(poll,3000);
+}
+async function act(body,btn){
+  if(btn)btn.disabled=true;
+  try{const d=await api('',body);take(d);if(d.ready){F=d;fields()}online=true;show();return d}
+  catch(e){if(e.login)return login(e);if(e.data)take(e.data);toast(e.status?e.message:'Sin señal, intenta otra vez');if(S)show()}
+  finally{if(btn)btn.disabled=false}
+}
+async function loadFull(){
+  try{const d=await api('&full=1');F=d;if(d.ready)take(d);else S=S||null;fields();if(!S){$('gate').hidden=true;$('app').hidden=false;$('nav').hidden=true;tabs()}else show()}
+  catch(e){if(e.login)login(e);else if(S)toast(e.status?e.message:'Sin señal, intenta otra vez');else gate('No se pudo cargar',e.message,`<a class="act" href="${evUrl()}">Volver al evento</a>`)}
+}
+function tabs(){for(const t of['barra','menu','cierre']){$(t).classList.toggle('on',tab===t);$('t-'+t).setAttribute('aria-pressed',tab===t)}}
+function show(){
+  $('gate').hidden=true;$('app').hidden=false;$('nav').hidden=!S.manage;if(!S.manage)tab='barra';
+  $('net').textContent=online?(S.manage?'':'Conectado'):'Sin señal';$('net').className='net'+(online?'':' off');
+  tabs();const n=S.orders.filter(o=>o.st==='Nueva').length;$('badge').hidden=!n;$('badge').textContent=n;
+  document.title=(n?`(${n}) `:'')+'Barra · Alcopops';
+  if(tab==='barra')drawBarra();if(tab==='cierre'&&F)drawCierre();
+}
+function drawBarra(){
+  $('ev').textContent=S.title;$('shut').hidden=S.open;
+  const {served,way}=S,left=S.goal-served-way;
+  $('goal').innerHTML=S.goal>0?`<div class="row"><p><b>${served}</b> de ${S.goal} servidas</p><small>${way} en camino</small></div><div class="track"><i style="width:${Math.min(100,served/S.goal*100)}%"></i><i class="way" style="width:${Math.max(0,Math.min(100-served/S.goal*100,way/S.goal*100))}%"></i></div>${left<0?`<p class="warn">Ya van ${-left} arriba de lo contratado.</p>`:left<=S.goal*.15?`<p class="warn">${left?`Quedan ${left} por pedir.`:'Ya se pidió todo lo contratado.'}</p>`:''}`:`<p><b>${served}</b> servidas</p>`;
+  $('outs').innerHTML=S.menu.map((m,x)=>`<h3>${esc(m.d)}</h3><div class="chips">${m.f.map((f,y)=>`<button data-out="${x},${y}" aria-pressed="${S.out.includes(m.d+'|'+f)}">${esc(f||'Toda la bebida')}</button>`).join('')}</div>`).join('');
+  $('outn').textContent=S.out.length?`Agotados (${S.out.length})`:'Marcar agotados';
+  const sum=[];S.orders.filter(o=>o.st!=='Lista').forEach(o=>o.items.forEach(i=>add(sum,i,i.q)));sum.sort((a,b)=>b.q-a.q);
+  $('todo').innerHTML=sum.length?`<div class="todo"><h3>${beb(count(sum))} por preparar</h3><ul>${sum.map(i=>`<li><b>${i.q}</b><span>${rich(i)}</span></li>`).join('')}</ul></div>`:'<p style="margin:24px 0">No hay comandas pendientes.</p>';
+  const items=o=>`<ul>${o.items.map(i=>`<li><b>${i.q}</b><span><strong>${esc(i.d)}</strong>${esc(i.f)}${i.a?'':'<br><mark>Sin alcohol</mark>'}</span></li>`).join('')}</ul>`;
+  const card=(o,late)=>`<article class="ord ${o.st}${late?' late':''}"><div class="row"><h3>${esc(o.place||o.who)}</h3><small data-t="${o.t}">${mins(o.t)}</small></div><p>Comanda #${o.id}${o.place?', '+esc(o.who):''}${late?(o.st==='Nueva'?', sin empezar':', preparando'):''}</p>${items(o)}<div class="row"><button class="act go" data-mv="${o.uid}" data-from="${o.st}" data-to="${NEXT[o.st][0]}">${NEXT[o.st][1]}</button>${BACK[o.st]?`<button class="act" data-mv="${o.uid}" data-from="${o.st}" data-to="${BACK[o.st]}">Regresar</button>`:''}</div></article>`;
+  const grp=(h,l,late)=>l.length?`<h3 class="grp">${h}</h3><div class="tix">${l.map(o=>card(o,late)).join('')}</div>`:'',by=[...S.orders].sort((a,b)=>a.t-b.t);
+  $('orders').innerHTML=grp('Atrasadas',by.filter(isLate),1)+[['Nueva','Nuevas'],['Preparando','Preparando'],['Lista','Listas para recoger']].map(([st,h])=>grp(h,by.filter(o=>o.st===st&&!isLate(o)))).join('');
+  $('served').innerHTML=S.last.length?`<h3 class="grp">Últimas entregadas</h3>${S.last.map(o=>`<div class="mine row"><span>#${o.id} ${esc(o.place||o.who)}, ${beb(count(o.items))}</span><button class="act" data-mv="${o.uid}" data-from="Entregada" data-to="Lista">Regresar</button></div>`).join('')}`:'';
+  $('snd').textContent=sound?'Sonido activado':'Activar sonido';$('snd').className=sound?'act':'act off';
+  $('watch').textContent=S.watch?'Avisos al celular: sí':'Avisos al celular: no';lateKey=lates();
+}
+const list=v=>[...new Set(v.split(',').map(s=>s.trim()).filter(Boolean))];
+function fields(){
+  $('mev').textContent=F.title;$('goalin').value=F.goal;$('trayin').value=F.tray;$('latein').value=F.late;$('staffin').value=F.waiters.join(', ');
+  const m=[...F.menu];while(m.length<5)m.push({d:'',f:[]});
+  $('edit').innerHTML=m.map((x,i)=>`<div class="ed"><label>Bebida ${i+1}<input id="d${i}" data-d="${i}" list="carta" maxlength="40" autocomplete="off" value="${esc(x.d)}"></label><label>Sabores<input id="f${i}" value="${esc(x.f.filter(Boolean).join(', '))}" placeholder="Sin sabores"></label></div>`).join('');
+  if(!F.ready){$('qrbox').innerHTML='<p>Guarda el menú y aquí te sale el QR para los meseros.</p>';$('admin').innerHTML='';return}
+  const link=location.origin+'/m/'+F.token,q=qrcode(0,'M');q.addData(link);q.make();
+  $('qrbox').innerHTML=`<h3 style="font-size:34px">QR de los meseros</h3><div class="qr"><div>${q.createSvgTag({cellSize:6,margin:24,scalable:true})}</div><div><p>${F.open?'Escanéalo con la cámara para entrar. Solo ven este menú y sus propias comandas.':'El evento está cerrado: este QR no deja entrar.'}</p><div class="btns"><button class="act" id="link">Copiar link</button><button class="act" id="png">Descargar QR</button></div></div></div>`;
+  $('admin').innerHTML=`<h3 class="grp">Control del evento</h3><div class="btns"><button class="act" data-do="open">${F.open?'Cerrar evento':'Abrir evento'}</button><button class="act" data-do="newqr">Cambiar QR</button><button class="act" data-do="zero">Borrar comandas</button></div><p class="dim">Al cerrar, los meseros ya no pueden mandar. Cambiar el QR deja sin acceso a quien tenga el anterior.</p>`;
+}
+function png(){
+  const q=qrcode(0,'M');q.addData(location.origin+'/m/'+F.token);q.make();
+  const n=q.getModuleCount(),c=document.createElement('canvas'),x=c.getContext('2d'),s=Math.floor(900/n),m=Math.round((1080-s*n)/2);
+  c.width=1080;c.height=1240;x.fillStyle='#fff';x.fillRect(0,0,1080,1240);x.fillStyle='#000';
+  for(let r=0;r<n;r++)for(let k=0;k<n;k++)if(q.isDark(r,k))x.fillRect(m+k*s,m+r*s,s,s);
+  x.textAlign='center';x.font='64px "Bebas Neue",sans-serif';x.fillText('COMANDAS',540,1090,960);x.font='500 34px Montserrat,sans-serif';x.fillText(F.title,540,1150,960);
+  const a=document.createElement('a');a.download='QR comandas.png';a.href=c.toDataURL('image/png');a.click();
+}
+function report(){
+  const A=F.all,done=A.filter(o=>o.st==='Entregada'),by={},who={},slot={};let na=0;
+  done.forEach(o=>o.items.forEach(i=>{const b=by[i.d]=by[i.d]||{q:0,f:{}};b.q+=i.q;if(i.f)b.f[i.f]=(b.f[i.f]||0)+i.q;if(!i.a)na+=i.q;who[o.who]=(who[o.who]||0)+i.q}));
+  A.forEach(o=>{const d=new Date(o.t);d.setMinutes(Math.floor(d.getMinutes()/15)*15,0,0);slot[+d]=(slot[+d]||0)+count(o.items)});
+  const desc=o=>Object.entries(o).sort((a,b)=>b[1]-a[1]),tm=done.filter(o=>o.r),ts=Object.keys(slot).map(Number).sort((a,b)=>a-b),slots=[];
+  if(ts.length)for(let t=Math.max(ts[0],ts[ts.length-1]-47*15*MIN);t<=ts[ts.length-1];t+=15*MIN)slots.push([t,slot[t]||0]);
+  return{n:total(done),c:done.length,open:A.length-done.length,na,avg:tm.length?Math.round(tm.reduce((s,o)=>s+o.r-o.t,0)/tm.length/MIN):null,by:Object.entries(by).sort((a,b)=>b[1].q-a[1].q).map(([d,x])=>[d,x.q,desc(x.f)]),who:desc(who),slots,peak:slots.reduce((m,x)=>!m||x[1]>m[1]?x:m,null)};
+}
+const span=t=>`${hour(t)} a ${hour(t+15*MIN)}`;
+function drawCierre(){
+  const R=report();$('cev').textContent=F.title;$('copy').hidden=!R.c;
+  if(!R.c){$('rep').innerHTML='<p>Cuando entregues la primera comanda, aquí verás el consumo del evento.</p>';return}
+  const max=R.by[0][1],pm=R.peak[1];
+  $('rep').innerHTML=`<div class="figs"><p><b>${R.n}</b>${F.goal>0?`de ${F.goal} contratadas`:'bebidas servidas'}</p><p><b>${R.na}</b>sin alcohol</p><p><b>${R.c}</b>${R.c===1?'comanda entregada':'comandas entregadas'}</p>${R.avg===null?'':`<p><b>${R.avg<1?'&lt;1':R.avg} min</b>en promedio para tenerla lista</p>`}</div>
+  ${R.open?`<p class="warn">${R.open===1?'Falta 1 comanda por entregar; no se cuenta':`Faltan ${R.open} comandas por entregar; no se cuentan`} en el consumo.</p>`:''}
+  <h3 class="grp">Consumo por bebida</h3>${R.by.map(([d,q,f])=>`<div class="use"><div class="row"><h3>${esc(d)}</h3><b>${q}</b></div><div class="track"><i style="width:${q/max*100}%"></i></div><small>${f.map(([n,c])=>c+' '+esc(n)).join(', ')}</small></div>`).join('')}
+  <h3 class="grp">Hora pico</h3><p>De ${span(R.peak[0])} se pidieron ${beb(pm)}.</p><div class="hist">${R.slots.map(([t,q])=>`<div><span>${hour(t)}</span><div class="track"><i class="${q===pm?'':'way'}" style="width:${q/pm*100}%"></i></div><b>${q}</b></div>`).join('')}</div>
+  <h3 class="grp">Por mesero</h3>${R.who.map(([n,q])=>`<div class="mine row"><span>${esc(n)}</span><span>${beb(q)}</span></div>`).join('')}`;
+}
+const text=()=>{const R=report();return[`Cierre: ${F.title}`,`Servidas: ${R.n}${F.goal>0?' de '+F.goal+' contratadas':''}`,`Sin alcohol: ${R.na}`,`Comandas entregadas: ${R.c}`,R.open?`Comandas sin entregar: ${R.open}`:'',R.avg===null?'':`Tiempo promedio: ${R.avg<1?'menos de 1':R.avg} min`,`Hora pico: ${span(R.peak[0])} (${beb(R.peak[1])})`,'',...R.by.map(([d,q,f])=>`${d}: ${q}${f.length?` (${f.map(([n,c])=>c+' '+n).join(', ')})`:''}`),'',...R.who.map(([n,q])=>`${n}: ${beb(q)}`)].filter((x,i,a)=>x||a[i-1]).join('\n')};
+const copy=(t,b,l)=>navigator.clipboard.writeText(t).then(()=>{b.textContent='Copiado';setTimeout(()=>b.textContent=l,2000)},()=>toast('No se pudo copiar'));
+
+document.addEventListener('click',async e=>{
+  const b=e.target.closest('button');if(!b)return;const d=b.dataset;
+  if(armed&&d.do!==armed){const x=document.querySelector(`[data-do="${armed}"]`);if(x)x.textContent=x.dataset.l;armed=''}
+  if(d.tab){tab=d.tab;show();scrollTo(0,0);if(tab!=='barra')loadFull()}
+  else if(d.mv)act({action:'move',uid:d.mv,from:d.from,to:d.to},b);
+  else if(d.out){const[x,y]=d.out.split(','),m=S.menu[x];act({action:'out',d:m.d,f:m.f[y],on:b.getAttribute('aria-pressed')!=='true'},b)}
+  else if(b.id==='snd'){sound=!sound;try{ac=ac||new(window.AudioContext||window.webkitAudioContext)();ac.resume()}catch(x){sound=false}if(sound)awake();else if(lock)lock.release().catch(()=>{});drawBarra();beep()}
+  else if(b.id==='watch'){const r=await act({action:'watch',on:!S.watch},b);if(r&&r.watch&&!('Notification'in window&&Notification.permission==='granted'))toast('Falta activar los avisos en este celular: app de staff, menú, Avisos')}
+  else if(b.id==='link')copy(location.origin+'/m/'+F.token,b,'Copiar link');
+  else if(b.id==='png')png();
+  else if(b.id==='copy')copy(text(),b,'Copiar reporte');
+  else if(d.do){
+    if(!(d.do==='open'&&!F.open)&&armed!==d.do){armed=d.do;b.dataset.l=b.textContent;b.textContent='Toca otra vez para confirmar';return}
+    armed='';if(await act({action:d.do,on:!F.open},b))toast({open:F.open?'Evento abierto':'Evento cerrado',newqr:'Listo, usa el QR nuevo',zero:'Comandas borradas'}[d.do])}
+});
+$('edit').addEventListener('change',e=>{const i=e.target.dataset.d;if(i===undefined)return;const f=$('f'+i),v=e.target.value.trim();if(CARTA[v]&&(!f.value.trim()||f.dataset.auto===f.value)){f.value=CARTA[v].join(', ');f.dataset.auto=f.value}});
+$('form').addEventListener('submit',async e=>{e.preventDefault();
+  const menu=[...document.querySelectorAll('[data-d]')].map((x,i)=>({d:x.value,f:list($('f'+i).value)})),first=!F.ready;
+  if(await act({action:'config',config:{goal:$('goalin').value,tray:$('trayin').value,late:$('latein').value,waiters:list($('staffin').value),menu}},$('saveb'))){toast(first?'Listo, ya tienes el QR':'Menú guardado');$('qrbox').scrollIntoView({block:'center'});if(first)poll()}});
+setInterval(()=>{if(!S||tab!=='barra'||$('app').hidden)return;if(lates()!==lateKey)drawBarra();else document.querySelectorAll('[data-t]').forEach(x=>x.textContent=mins(+x.dataset.t))},15000);
+setInterval(()=>{if(S&&S.orders.some(o=>o.st==='Nueva'))beep()},10000);
+document.addEventListener('visibilitychange',()=>{if(!document.hidden&&ID){awake();if(S||!online)poll()}});
+function boot(){ID=decodeURIComponent(location.hash.slice(1));S=F=seen=null;tab='barra';if(!ID)return gate('Elige un evento','Entra a las comandas desde el evento en la app de staff.','<a class="act go" href="/staff/">Ver eventos</a>');$('back').href=evUrl();poll()}
+addEventListener('hashchange',boot);boot();
+}
+</script>
+</body>
+</html>

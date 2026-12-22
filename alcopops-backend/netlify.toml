@@ -9,6 +9,19 @@
   status = 200
   force = true
 
+# Comandas: el QR del mesero abre /m/<clave del evento>
+[[redirects]]
+  from = "/m/*"
+  to = "/comandas/mesero.html"
+  status = 200
+  force = true
+
+[[redirects]]
+  from = "https://staff.alcopopsmx.com/comandas/*"
+  to = "/comandas/:splat"
+  status = 200
+  force = true
+
 [[redirects]]
   from = "https://staff.alcopopsmx.com/staff/*"
   to = "/staff/:splat"

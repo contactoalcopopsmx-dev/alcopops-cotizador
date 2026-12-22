@@ -475,6 +475,7 @@ function drawDetail(){
       ${e.theme? `<div class="r"><div class="k">Tema</div><div class="v">${esc(e.theme)}</div></div>`:''}
       ${e.notes? `<div class="r"><div class="k">Notas</div><div class="v">${esc(e.notes)}</div></div>`:''}
     </div>
+    ${(e.services||[]).some(s=>s.type==='cocktail')? `<a class="btn" style="display:block;text-align:center;text-decoration:none;margin-bottom:10px" href="/staff/comandas.html#${encodeURIComponent(e.id)}">Comandas</a>`:''}
     ${canEdit()? `<button class="btn ghost" id="editEv">Editar evento</button>`:''}
     <div class="tabs"><button data-t="out" class="${S.tab==='out'?'on':''}">Carga<em id="pOut"></em></button><button data-t="in" class="${S.tab==='in'?'on':''}">Regreso<em id="pIn"></em></button></div>
     <div class="live" id="live"><i></i>En vivo</div>
