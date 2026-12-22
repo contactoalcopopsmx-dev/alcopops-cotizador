@@ -104,3 +104,4 @@ a.act{display:inline-flex;align-items:center;justify-content:center;min-height:5
 .cart{padding-bottom:calc(14px + env(safe-area-inset-bottom,0px))}
 button:disabled{opacity:.5;cursor:default}
 @media(max-width:480px){.qr{grid-template-columns:minmax(0,1fr)}.qr>div:first-child{max-width:260px}}
+#barbox{margin-bottom:34px}#bardr h3{font-size:26px;margin-top:22px}#bardr .chips{margin-top:10px}#bardr{padding-bottom:22px}#barl{max-height:30vh;overflow:auto;margin-bottom:10px}

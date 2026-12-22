@@ -1,11 +1,12 @@
 import { json, getCaller, canEditEvents, isLimited, staffWindow, staffStore, loadEvent } from "../lib/staff.js";
-import { readDoc, mutateDoc, emptyDoc, cleanConfig, newToken, tokKey, NEXT, BACK, total, flavorKey } from "../lib/comandas.js";
+import { readDoc, mutateDoc, emptyDoc, cleanConfig, cleanItems, isUid, newToken, tokKey, NEXT, BACK, total, flavorKey } from "../lib/comandas.js";
 
 // Lo que usa el equipo (usuario + PIN, o la clave de admin).
 // GET  ?id=evento[&v=versión]  → barra: pendientes, agotados, contador
 // GET  ?id=evento&full=1       → admin / encargado: además configuración y todas las comandas (cierre)
 // POST {id, action, ...}
-//   todos:             move {uid, from, to} · out {d, f, on} · watch {on}
+//   todos:             bar {uid, items, done} (pedido directo de un invitado en la barra) · void {uid} (borra uno de esos)
+//                      move {uid, from, to} · out {d, f, on} · watch {on}
 //   admin / encargado: config {config} · open {on} · newqr · zero
 const inWindow = (me, date) => {
   if (!isLimited(me)) return true;
@@ -91,6 +92,21 @@ export default async (req) => {
           const k = flavorKey(b.d, b.f);
           doc.out = doc.out.filter((x) => x !== k);
           if (b.on) doc.out.push(k);
+          return;
+        }
+        case "bar": {
+          if (!isUid(b.uid)) return { abort: json(400, { error: "Datos incompletos" }) };
+          if (o) return { abort: json(200, view(doc, me)) }; // ya había llegado: no se duplica
+          const chk = cleanItems(doc, b.items);
+          if (chk.error) return { abort: json(409, { error: chk.error, ...view(doc, me) }) };
+          const t = Date.now();
+          doc.orders.push({ uid: b.uid, c: "", id: doc.n++, bar: true, who: me.name, by: me.name, place: "Barra", st: b.done ? "Entregada" : "Nueva", t, ...(b.done ? { e: t } : {}), items: chk.items });
+          return;
+        }
+        case "void": {
+          if (!o || !o.bar) return { abort: json(404, { error: "Solo se pueden borrar los pedidos de barra", ...view(doc, me) }) };
+          if (o.st === "Cancelada") return { abort: json(200, view(doc, me)) };
+          o.st = "Cancelada"; o.by = me.name;
           return;
         }
         case "watch": doc.watch[me.id] = !!b.on; return;
