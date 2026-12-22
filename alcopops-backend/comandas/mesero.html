@@ -8,7 +8,7 @@
 <title>Comandas · Alcopops</title>
 <link rel="icon" href="/staff/icon.png">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bebas+Neue&family=Montserrat:ital,wght@0,400;0,500;0,600;1,400&family=Sora:wght@600;700&display=swap">
-<link rel="stylesheet" href="/comandas/estilo.css?v=5">
+<link rel="stylesheet" href="/comandas/estilo.css?v=6">
 </head>
 <body>
 <header><div><img src="/comandas/pina.png" alt="Alcopops"><span class="net" id="net" role="status">Conectando</span></div></header>
@@ -18,6 +18,7 @@
   <div class="hero"><img class="mark" src="/comandas/logo.png" alt="Alcopops"><p class="soc">THE COCKTAIL SOCIETY</p>
   <h2 class="big">¿Qué les<br><em>servimos?</em></h2><p style="margin-top:14px;color:var(--dim)" id="ev"></p></div>
   <div id="pick"></div>
+  <div id="lim"></div>
   <div class="who">
     <label id="selBox">Tu nombre<select id="nameSel"></select></label>
     <label id="inBox" hidden>Tu nombre<input id="nameIn" maxlength="30" autocomplete="given-name"></label>
@@ -106,7 +107,8 @@ async function sync(){
 }
 async function cancelRemote(u){const r=await call({action:'cancel',uid:u});take(r.d);return r}
 
-const tray=()=>{const l=D.menu.filter(m=>m.f.length),o=[];for(let i=0;l.length&&i<D.tray;i++)add(o,{d:l[i%l.length].d,f:l[i%l.length].f[0],a:alc},1);return o};
+const trayN=()=>D.left==null?D.tray:Math.min(D.tray,D.left);
+const tray=()=>{const l=D.menu.filter(m=>m.f.length),o=[];for(let i=0;l.length&&i<trayN();i++)add(o,{d:l[i%l.length].d,f:l[i%l.length].f[0],a:alc},1);return o};
 const mineAll=()=>[...P.queue.filter(q=>!q.cancel).map(q=>({...q,st:'Cola',t:q.at})),...D.orders.filter(o=>!P.queue.some(q=>q.uid===o.uid))].sort((a,b)=>b.t-a.t);
 const ST={Cola:'Por mandar',Nueva:'Enviada',Preparando:'Preparando',Lista:'Lista',Cancelada:'Cancelada'};
 function draw(){
@@ -117,9 +119,11 @@ function draw(){
   const k=D.waiters.join('|')+P.name;if(k!==selKey){selKey=k;$('nameSel').innerHTML='<option value="">Elige tu nombre</option>'+D.waiters.map(n=>`<option${n===P.name?' selected':''}>${esc(n)}</option>`).join('')}
   if(document.activeElement!==$('nameIn'))$('nameIn').value=P.name;
   for(const a of[0,1])$('alc'+a).setAttribute('aria-pressed',alc===a);
-  const mine=mineAll(),t=tray(),rep=mine.find(o=>o.st!=='Cancelada');
-  $('quick').innerHTML=(t.length?`<button data-tray="1"><strong>Charola de ${D.tray} surtida${alc?'':', sin alcohol'}</strong><small>${t.map(i=>i.q+' '+esc(nm(i).replace(', ',' '))).join(', ')}</small></button>`:'')
-    +(rep?`<button data-repeat="${rep.uid}"><strong>Repetir la última</strong><small>${rep.items.map(i=>i.q+' '+esc(label(i))).join(', ')}</small></button>`:'');
+  const full=D.left===0,mine=mineAll(),t=tray(),rep=mine.find(o=>o.st!=='Cancelada');
+  $('quick').innerHTML=(t.length?`<button data-tray="1"><strong>Charola de ${trayN()} surtida${alc?'':', sin alcohol'}</strong><small>${t.map(i=>i.q+' '+esc(nm(i).replace(', ',' '))).join(', ')}</small></button>`:'')
+    +(rep&&!full?`<button data-repeat="${rep.uid}"><strong>Repetir la última</strong><small>${rep.items.map(i=>i.q+' '+esc(label(i))).join(', ')}</small></button>`:'');
+  $('lim').innerHTML=D.left==null?'':full?'<div class="lim full"><b>Se acabaron</b><span>Ya se pidió todo lo contratado. Consulta en la barra.</span></div>':`<div class="lim"><b>${D.left===1?'Queda 1':'Quedan '+D.left}</b><span>de lo contratado.</span></div>`;
+  $('drinks').hidden=full;
   $('drinks').innerHTML=D.menu.map((m,x)=>`<div class="drink"><h3>${esc(m.d)}</h3>${m.f.length?`<div class="chips">${m.f.map((f,y)=>{
     const c=P.cart.find(i=>i.d===m.d&&i.f===f&&i.a===alc);
     return `<button data-add="${x},${y}" class="${c?'has':''}"><span>${esc(f||'Agregar')}</span>${c?`<b>${c.q}</b>`:''}</button>`}).join('')}</div>`:'<p class="dim">Agotada por hoy.</p>'}</div>`).join('');

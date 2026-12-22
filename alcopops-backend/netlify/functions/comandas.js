@@ -1,5 +1,5 @@
 import { json, getCaller, canEditEvents, isLimited, staffWindow, staffStore, loadEvent } from "../lib/staff.js";
-import { readDoc, mutateDoc, emptyDoc, cleanConfig, cleanItems, isUid, newToken, tokKey, NEXT, BACK, isDone, total, flavorKey } from "../lib/comandas.js";
+import { readDoc, mutateDoc, emptyDoc, cleanConfig, cleanItems, isUid, leftOf, lowAt, crossed, notifyTeam, newToken, tokKey, NEXT, BACK, isDone, total, flavorKey } from "../lib/comandas.js";
 
 // Lo que usa el equipo (usuario + PIN, o la clave de admin).
 // GET  ?id=evento[&v=versión]  → barra: pendientes, agotados, contador
@@ -7,7 +7,7 @@ import { readDoc, mutateDoc, emptyDoc, cleanConfig, cleanItems, isUid, newToken,
 // POST {id, action, ...}
 //   todos:             bar {uid, items, done} (pedido directo de un invitado en la barra) · void {uid} (borra uno de esos)
 //                      move {uid, from, to} · out {d, f, on} · watch {on}
-//   admin / encargado: config {config} · open {on} · newqr · zero
+//   admin / encargado: config {config} · open {on} · newqr · zero · extra {n} (autoriza bebidas de más)
 const inWindow = (me, date) => {
   if (!isLimited(me)) return true;
   const w = staffWindow();
@@ -18,7 +18,7 @@ const strip = ({ c, ...o }) => o;
 function view(doc, me) {
   const live = doc.orders.filter((o) => o.st !== "Cancelada"), done = live.filter(isDone);
   return {
-    v: doc.v, now: Date.now(), open: doc.open, title: doc.title, goal: doc.goal, late: doc.late, menu: doc.menu, out: doc.out,
+    v: doc.v, now: Date.now(), open: doc.open, title: doc.title, goal: doc.goal, extra: doc.extra || 0, block: doc.block, low: lowAt(doc), late: doc.late, menu: doc.menu, out: doc.out,
     served: total(done), way: total(live) - total(done),
     orders: live.filter((o) => !isDone(o)).map(strip),
     last: [...done].sort((a, b) => (b.e || b.r || b.t) - (a.e || a.r || a.t)).slice(0, 3).map(strip),
@@ -31,7 +31,7 @@ const full = (doc, me) => ({
   all: doc.orders.filter((o) => o.st !== "Cancelada").map(strip)
 });
 
-export default async (req) => {
+export default async (req, context) => {
   try {
     const c = await getCaller(req);
     if (c.error) return c.error;
@@ -59,7 +59,7 @@ export default async (req) => {
     }
     if (req.method !== "POST") return json(405, { error: "Método no permitido" });
 
-    const manage = ["config", "open", "newqr", "zero"].includes(b.action);
+    const manage = ["config", "open", "newqr", "zero", "extra"].includes(b.action);
     if (manage && !canEditEvents(me)) return json(403, { error: "Solo el admin o el encargado pueden hacer esto" });
 
     let ev = null;
@@ -98,9 +98,9 @@ export default async (req) => {
           if (o) return { abort: json(200, view(doc, me)) }; // ya había llegado: no se duplica
           const chk = cleanItems(doc, b.items);
           if (chk.error) return { abort: json(409, { error: chk.error, ...view(doc, me) }) };
-          const t = Date.now();
+          const t = Date.now(), before = leftOf(doc);
           doc.orders.push({ uid: b.uid, c: "", id: doc.n++, bar: true, who: me.name, by: me.name, place: "Barra", st: b.done ? "Lista" : "Nueva", t, ...(b.done ? { e: t } : {}), items: chk.items });
-          return;
+          return { alert: crossed(doc, before) }; // a la barra no se le bloquea: si ya se sirvió, tiene que quedar contado
         }
         case "void": {
           if (!o || !o.bar) return { abort: json(404, { error: "Solo se pueden borrar los pedidos de barra", ...view(doc, me) }) };
@@ -120,13 +120,18 @@ export default async (req) => {
         }
         case "open": doc.open = !!b.on; break;
         case "newqr": oldToken = doc.token; doc.token = token = token || newToken(); break;
-        case "zero": doc.orders = []; doc.n = 1; doc.out = []; doc.epoch = newToken(); break;
+        case "extra": doc.extra = Math.max(0, Math.min(99999, (doc.extra || 0) + (Math.floor(Number(b.n)) || 0))); break;
+        case "zero": doc.extra = 0; doc.orders = []; doc.n = 1; doc.out = []; doc.epoch = newToken(); break;
         default: return { abort: json(400, { error: "Acción desconocida" }) };
       }
       if (token) await staffStore().setJSON(tokKey(token), { id });
     });
     if (r.abort) return r.abort;
     if (oldToken) { try { await staffStore().delete(tokKey(oldToken)); } catch (e) {} }
+    if (r.alert) {
+      const p = notifyTeam(id, r.doc, r.alert, true);
+      if (context && context.waitUntil) context.waitUntil(p); else await p;
+    }
     return json(200, manage ? full(r.doc, me) : view(r.doc, me));
   } catch (err) {
     return json(500, { error: String((err && err.message) || err) });

@@ -1,5 +1,6 @@
 import { randomBytes } from "node:crypto";
 import { staffStore, readJSON } from "./staff.js";
+import { notifyUser } from "./push.js";
 
 // Comandas del Cóctel de Bienvenida. Todo lo de un evento vive en un registro:
 //   cmd_<id del evento> → { open, token, title, date, assigned, goal, tray, late, waiters, menu, out, orders, n, epoch, v }
@@ -21,8 +22,27 @@ const uniq = (l) => [...new Set(l)];
 export const flavorKey = (d, f) => d + "|" + f;
 export const total = (orders) => orders.reduce((s, o) => s + o.items.reduce((a, i) => a + i.q, 0), 0);
 
+// Límite del evento = contratadas + extras autorizadas. Lo pedido cuenta desde que se manda, no hasta que sale.
+export const limitOf = (doc) => (doc.goal > 0 ? doc.goal + (doc.extra || 0) : 0);
+export const leftOf = (doc) => (limitOf(doc) ? limitOf(doc) - total(doc.orders.filter((o) => o.st !== "Cancelada")) : Infinity);
+// "Quedan pocas": el último 15%, o una charola si es más (sin pasar de la mitad del evento).
+export const lowAt = (doc) => Math.min(Math.ceil(limitOf(doc) / 2), Math.max(Math.ceil(limitOf(doc) * 0.15), doc.tray));
+// ¿Este pedido cruzó una de las dos rayas? Regresa el aviso o null.
+export function crossed(doc, before) {
+  const now = leftOf(doc), lim = limitOf(doc);
+  if (!lim) return null;
+  if (before > 0 && now <= 0) return { title: "Se llegó al límite de bebidas", body: `${doc.title}: ya se pidieron ${lim - now} de ${lim}.${doc.block ? " Los meseros quedaron bloqueados." : ""}`, tag: "lim-full" };
+  if (before > lowAt(doc) && now <= lowAt(doc)) return { title: `Quedan ${now} bebidas`, body: `${doc.title}: ya se pidieron ${lim - now} de ${lim}.`, tag: "lim-low" };
+  return null;
+}
+// Avisa al equipo asignado y a quien lo activó; los avisos del límite también le llegan siempre al admin.
+export async function notifyTeam(id, doc, msg, admin) {
+  const uids = new Set([...(doc.assigned || []).filter((u) => doc.watch[u] !== false), ...Object.keys(doc.watch).filter((u) => doc.watch[u]), ...(admin ? ["admin"] : [])]);
+  await Promise.allSettled([...uids].map((u) => notifyUser(u, { ...msg, url: "/staff/comandas.html#" + encodeURIComponent(id) })));
+}
+
 export const emptyDoc = () => ({
-  open: false, token: "", title: "", date: "", assigned: [], watch: {}, goal: 0, tray: 12, late: 5,
+  open: false, token: "", title: "", date: "", assigned: [], watch: {}, goal: 0, extra: 0, block: true, tray: 12, late: 5,
   waiters: [], menu: [], out: [], orders: [], n: 1, epoch: newToken(), v: 0
 });
 
@@ -36,7 +56,7 @@ export function cleanConfig(c) {
   return {
     menu: menu.filter((m) => !seen.has(m.d) && seen.add(m.d)),
     waiters: uniq((Array.isArray(c.waiters) ? c.waiters : []).map((x) => str(x, 30)).filter(Boolean)).slice(0, 60),
-    goal: int(c.goal, 0, 99999, 0), tray: int(c.tray, 1, 60, 12), late: int(c.late, 1, 120, 5)
+    goal: int(c.goal, 0, 99999, 0), block: c.block !== false, tray: int(c.tray, 1, 60, 12), late: int(c.late, 1, 120, 5)
   };
 }
 

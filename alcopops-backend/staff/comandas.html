@@ -8,7 +8,7 @@
 <title>Barra · Alcopops</title>
 <link rel="icon" href="/staff/icon.png">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bebas+Neue&family=Montserrat:ital,wght@0,400;0,500;0,600;1,400&family=Sora:wght@600;700&display=swap">
-<link rel="stylesheet" href="/comandas/estilo.css?v=5">
+<link rel="stylesheet" href="/comandas/estilo.css?v=6">
 </head>
 <body>
 <header><div>
@@ -44,6 +44,7 @@
       <label>Bebidas por charola<input id="trayin" type="number" inputmode="numeric" min="1" max="60"></label>
       <label>Minutos por comanda<input id="latein" type="number" inputmode="numeric" min="1" max="120"></label>
     </div>
+    <label class="chk"><input type="checkbox" id="blockin"><span>Bloquear a los meseros al llegar al límite</span></label>
     <label style="margin-top:26px">Meseros, separados por comas<input id="staffin"></label>
     <p class="dim">Si hay dos con el mismo nombre, ponles inicial. Si lo dejas vacío, cada mesero escribe el suyo.</p>
     <p style="margin-top:30px">Elige las bebidas del cliente. Al poner una de tu carta se llenan sus sabores; borra los que no vayas a llevar.</p>
@@ -69,6 +70,7 @@ const ls=k=>{try{return localStorage.getItem(k)}catch(e){return null}};
 const CARTA={'Margarita':['Tradicional','Frutos Rojos','Maracuyá','Fresa','Coco','Mango-Chamoy','Pepino','Bluerita','Picante','Guayaba'],'Mojito':['Clásico','Mango','Frambuesa','Fresa','Frutos Rojos'],'Gin and Tonic':['Pepino/Romero','Cítricos','Frutos Rojos'],'Daiquiri':['Clásico','Frutos Rojos','Fresa','Mango'],'Mezcalita':['Tradicional','Frutos Rojos','Maracuyá','Tamarindo']};
 for(const d of['Paloma','Tequila Sunrise','Tequi-Sour','Ranch Water','Julia','Piña Ahumada','Oaxaqueño','Oaxaca Old Fashioned','Pichón','Juan Collins','Piña Colada','Fresa Colada','Mango Colado','Cuba Libre','Blue Hawaiian','Painkiller','Appletini','Black Russian','White Russian','Caipiroska','Desarmador','Kamikaze','Long Island Iced Tea','Sex on the Beach','Vodka Tonic','Vodka Lemonade','Cucumber Cooler','Berry Smash','Vodka Cranberry','Cosmopolitan','White Lady','Tom Collins','Bramble','Clover Club','Citrus Sour','Godfather','Highball','John Collins','Old Fashioned','Whiskey Sour','Apple Sour','New York Sour'])CARTA[d]=[];
 $('carta').innerHTML=Object.keys(CARTA).map(d=>`<option value="${esc(d)}">`).join('');
+let lim='';
 let ID='',S=null,F=null,tab='barra',off=0,online=true,sound=false,ac=null,lock=null,seen=null,timer,toastT,lateKey='',armed='',run=0,bar=[],ba=1,barOn=false,barId='';
 const uid=()=>[...crypto.getRandomValues(new Uint8Array(12))].map(b=>b.toString(16).padStart(2,'0')).join('');
 const now=()=>Date.now()+off;
@@ -161,8 +163,9 @@ async function sendBar(done,b){
 function drawBarra(){
   drawBar();
   $('ev').textContent=S.title;$('shut').hidden=S.open;
-  const {served,way}=S,left=S.goal-served-way;
-  $('goal').innerHTML=S.goal>0?`<div class="row"><p><b>${served}</b> de ${S.goal} servidas</p><small>${way} en camino</small></div><div class="track"><i style="width:${Math.min(100,served/S.goal*100)}%"></i><i class="way" style="width:${Math.max(0,Math.min(100-served/S.goal*100,way/S.goal*100))}%"></i></div>${left<0?`<p class="warn">Ya van ${-left} arriba de lo contratado.</p>`:left<=S.goal*.15?`<p class="warn">${left?`Quedan ${left} por pedir.`:'Ya se pidió todo lo contratado.'}</p>`:''}`:`<p><b>${served}</b> servidas</p>`;
+  const {served,way}=S,L=S.goal>0?S.goal+S.extra:0,left=L-served-way,lv=!L?'':left<=0?'full':left<=S.low?'low':'ok';
+  if(lv!==lim){if((lv==='full'||lv==='low'&&lim==='ok')&&lim){beep();toast(lv==='full'?'Se llegó al límite de bebidas':`Quedan ${left} por pedir`)}lim=lv}
+  $('goal').innerHTML=L?`<div class="row"><p><b>${served}</b> de ${L} servidas</p><small>${way} en camino</small></div>${S.extra?`<small>Incluye ${S.extra} extra autorizadas</small>`:''}<div class="track"><i style="width:${Math.min(100,served/L*100)}%"></i><i class="way" style="width:${Math.max(0,Math.min(100-served/L*100,way/L*100))}%"></i></div>`+(lv==='ok'?'':`<div class="lim ${lv}"><b>${left<0?`${-left} de más`:left?(left===1?'Queda 1':'Quedan '+left):'Límite alcanzado'}</b><span>${lv==='low'?'por pedir de lo contratado.':S.block?'Los meseros ya no pueden mandar comandas.':'Los meseros todavía pueden mandar comandas.'}${lv==='full'&&!S.manage?' Solo el encargado o el admin autorizan extras.':''}</span>${S.manage?`<div class="btns"><button class="act" data-extra="10">+10 extra</button><button class="act" data-extra="50">+50 extra</button></div>`:''}</div>`)+(S.manage&&S.extra?`<button class="act" data-extra="-${S.extra}" style="margin-top:12px">Quitar extras</button>`:''):`<p><b>${served}</b> servidas</p>`;
   $('outs').innerHTML=S.menu.map((m,x)=>`<h3>${esc(m.d)}</h3><div class="chips">${m.f.map((f,y)=>`<button data-out="${x},${y}" aria-pressed="${S.out.includes(m.d+'|'+f)}">${esc(f||'Toda la bebida')}</button>`).join('')}</div>`).join('');
   $('outn').textContent=S.out.length?`Agotados (${S.out.length})`:'Marcar agotados';
   const sum=[];S.orders.forEach(o=>o.items.forEach(i=>add(sum,i,i.q)));sum.sort((a,b)=>b.q-a.q);
@@ -177,7 +180,7 @@ function drawBarra(){
 }
 const list=v=>[...new Set(v.split(',').map(s=>s.trim()).filter(Boolean))];
 function fields(){
-  $('mev').textContent=F.title;$('goalin').value=F.goal;$('trayin').value=F.tray;$('latein').value=F.late;$('staffin').value=F.waiters.join(', ');
+  $('mev').textContent=F.title;$('goalin').value=F.goal;$('blockin').checked=F.block;$('trayin').value=F.tray;$('latein').value=F.late;$('staffin').value=F.waiters.join(', ');
   const m=[...F.menu];while(m.length<5)m.push({d:'',f:[]});
   $('edit').innerHTML=m.map((x,i)=>`<div class="ed"><label>Bebida ${i+1}<input id="d${i}" data-d="${i}" list="carta" maxlength="40" autocomplete="off" value="${esc(x.d)}"></label><label>Sabores<input id="f${i}" value="${esc(x.f.filter(Boolean).join(', '))}" placeholder="Sin sabores"></label></div>`).join('');
   if(!F.ready){$('qrbox').innerHTML='<p>Guarda el menú y aquí te sale el QR para los meseros.</p>';$('admin').innerHTML='';return}
@@ -206,13 +209,13 @@ function drawCierre(){
   const R=report();$('cev').textContent=F.title;$('copy').hidden=!R.any;
   if(!R.any){$('rep').innerHTML='<p>Cuando marques lista la primera comanda, aquí verás el consumo del evento.</p>';return}
   const max=R.by[0][1],pm=R.peak[1];
-  $('rep').innerHTML=`<div class="figs"><p><b>${R.n}</b>${F.goal>0?`de ${F.goal} contratadas`:'bebidas servidas'}</p><p><b>${R.bq}</b>pedidas en la barra</p><p><b>${R.na}</b>sin alcohol</p><p><b>${R.c}</b>${R.c===1?'comanda lista':'comandas listas'}</p>${R.avg===null?'':`<p><b>${R.avg<1?'&lt;1':R.avg} min</b>en promedio para tenerla lista</p>`}</div>
+  $('rep').innerHTML=`<div class="figs"><p><b>${R.n}</b>${F.goal>0?`de ${F.goal} contratadas`:'bebidas servidas'}</p>${F.goal>0&&R.n>F.goal?`<p><b>${R.n-F.goal}</b>extra sobre lo contratado</p>`:''}<p><b>${R.bq}</b>pedidas en la barra</p><p><b>${R.na}</b>sin alcohol</p><p><b>${R.c}</b>${R.c===1?'comanda lista':'comandas listas'}</p>${R.avg===null?'':`<p><b>${R.avg<1?'&lt;1':R.avg} min</b>en promedio para tenerla lista</p>`}</div>
   ${R.open?`<p class="warn">${R.open===1?'Falta 1 comanda por preparar; no se cuenta':`Faltan ${R.open} comandas por preparar; no se cuentan`} en el consumo.</p>`:''}
   <h3 class="grp">Consumo por bebida</h3>${R.by.map(([d,q,f])=>`<div class="use"><div class="row"><h3>${esc(d)}</h3><b>${q}</b></div><div class="track"><i style="width:${q/max*100}%"></i></div><small>${f.map(([n,c])=>c+' '+esc(n)).join(', ')}</small></div>`).join('')}
   <h3 class="grp">Hora pico</h3><p>De ${span(R.peak[0])} se pidieron ${beb(pm)}.</p><div class="hist">${R.slots.map(([t,q])=>`<div><span>${hour(t)}</span><div class="track"><i class="${q===pm?'':'way'}" style="width:${q/pm*100}%"></i></div><b>${q}</b></div>`).join('')}</div>
   ${R.who.length?'<h3 class="grp">Por mesero</h3>':''}${R.who.map(([n,q])=>`<div class="mine row"><span>${esc(n)}</span><span>${beb(q)}</span></div>`).join('')}`;
 }
-const text=()=>{const R=report();return[`Cierre: ${F.title}`,`Servidas: ${R.n}${F.goal>0?' de '+F.goal+' contratadas':''}`,`Pedidas en la barra: ${R.bq}`,`Sin alcohol: ${R.na}`,`Comandas listas: ${R.c}`,R.open?`Comandas sin preparar: ${R.open}`:'',R.avg===null?'':`Tiempo promedio: ${R.avg<1?'menos de 1':R.avg} min`,`Hora pico: ${span(R.peak[0])} (${beb(R.peak[1])})`,'',...R.by.map(([d,q,f])=>`${d}: ${q}${f.length?` (${f.map(([n,c])=>c+' '+n).join(', ')})`:''}`),'',...R.who.map(([n,q])=>`${n}: ${beb(q)}`)].filter((x,i,a)=>x||a[i-1]).join('\n')};
+const text=()=>{const R=report();return[`Cierre: ${F.title}`,`Servidas: ${R.n}${F.goal>0?' de '+F.goal+' contratadas':''}`,F.goal>0&&R.n>F.goal?`Extra sobre lo contratado: ${R.n-F.goal}`:'',`Pedidas en la barra: ${R.bq}`,`Sin alcohol: ${R.na}`,`Comandas listas: ${R.c}`,R.open?`Comandas sin preparar: ${R.open}`:'',R.avg===null?'':`Tiempo promedio: ${R.avg<1?'menos de 1':R.avg} min`,`Hora pico: ${span(R.peak[0])} (${beb(R.peak[1])})`,'',...R.by.map(([d,q,f])=>`${d}: ${q}${f.length?` (${f.map(([n,c])=>c+' '+n).join(', ')})`:''}`),'',...R.who.map(([n,q])=>`${n}: ${beb(q)}`)].filter((x,i,a)=>x||a[i-1]).join('\n')};
 const copy=(t,b,l)=>navigator.clipboard.writeText(t).then(()=>{b.textContent='Copiado';setTimeout(()=>b.textContent=l,2000)},()=>toast('No se pudo copiar'));
 
 document.addEventListener('click',async e=>{
@@ -223,6 +226,7 @@ document.addEventListener('click',async e=>{
   else if(d.bar){const[x,y]=d.bar.split(','),m=S.menu[x];barId='';add(bar,{d:m.d,f:m.f[y],a:ba},1);drawBar()}
   else if(d.bq){const[k,q]=d.bq.split(',').map(Number);barId='';bar[k].q+=q;if(bar[k].q<1)bar.splice(k,1);drawBar()}
   else if(b.id==='bardone'||b.id==='barprep')sendBar(b.id==='bardone',b);
+  else if(d.extra){const r=await act({action:'extra',n:+d.extra},b);if(r){if(F)F.extra=r.extra;toast(+d.extra>0?`${d.extra} bebidas extra autorizadas`:'Extras quitadas')}}
   else if(d.void)act({action:'void',uid:d.void},b);
   else if(d.tab){tab=d.tab;show();scrollTo(0,0);if(tab!=='barra')loadFull()}
   else if(d.mv)act({action:'move',uid:d.mv,from:d.from,to:d.to},b);
@@ -239,11 +243,11 @@ document.addEventListener('click',async e=>{
 $('edit').addEventListener('change',e=>{const i=e.target.dataset.d;if(i===undefined)return;const f=$('f'+i),v=e.target.value.trim();if(CARTA[v]&&(!f.value.trim()||f.dataset.auto===f.value)){f.value=CARTA[v].join(', ');f.dataset.auto=f.value}});
 $('form').addEventListener('submit',async e=>{e.preventDefault();
   const menu=[...document.querySelectorAll('[data-d]')].map((x,i)=>({d:x.value,f:list($('f'+i).value)})),first=!F.ready;
-  if(await act({action:'config',config:{goal:$('goalin').value,tray:$('trayin').value,late:$('latein').value,waiters:list($('staffin').value),menu}},$('saveb'))){toast(first?'Listo, ya tienes el QR':'Menú guardado');$('qrbox').scrollIntoView({block:'center'});if(first)poll()}});
+  if(await act({action:'config',config:{goal:$('goalin').value,block:$('blockin').checked,tray:$('trayin').value,late:$('latein').value,waiters:list($('staffin').value),menu}},$('saveb'))){toast(first?'Listo, ya tienes el QR':'Menú guardado');$('qrbox').scrollIntoView({block:'center'});if(first)poll()}});
 setInterval(()=>{if(!S||tab!=='barra'||$('app').hidden)return;const k=lates();if(k!==lateKey){const old=lateKey.split(',');if(k&&k.split(',').some(u=>!old.includes(u)))beep();drawBarra()}else{tick();document.querySelectorAll('[data-t]').forEach(x=>{const m=mins(+x.dataset.t);if(x.textContent!==m)x.textContent=m})}},1000);
 setInterval(()=>{if(S&&S.orders.some(o=>o.st==='Nueva'))beep()},10000);
 document.addEventListener('visibilitychange',()=>{if(!document.hidden&&ID){awake();if(S||!online)poll()}});
-function boot(){ID=decodeURIComponent(location.hash.slice(1));S=F=seen=null;bar=[];barId='';barOn=false;tab='barra';if(!ID)return gate('Elige un evento','Entra a las comandas desde el evento en la app de staff.','<a class="act go" href="/staff/">Ver eventos</a>');$('back').href=evUrl();poll()}
+function boot(){ID=decodeURIComponent(location.hash.slice(1));S=F=seen=null;lim='';bar=[];barId='';barOn=false;tab='barra';if(!ID)return gate('Elige un evento','Entra a las comandas desde el evento en la app de staff.','<a class="act go" href="/staff/">Ver eventos</a>');$('back').href=evUrl();poll()}
 addEventListener('hashchange',boot);boot();
 }
 </script>
